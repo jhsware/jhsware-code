@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:mcp_dart/mcp_dart.dart';
+import 'package:jhsware_code_dart_runner/src/nix_command.dart';
 import 'package:jhsware_code_shared_libs/shared_libs.dart';
 
 /// Dart Runner MCP Server
@@ -48,19 +49,19 @@ void main(List<String> arguments) async {
   // Prime the nix-kind cache and log detected nix projects so operators
   // can see at a glance which projects will be wrapped in nix-shell.
   for (final dir in serverArgs.projectDirs) {
-    final kind = _detectNixKind(Directory(dir));
+    final kind = detectNixKind(Directory(dir));
     switch (kind) {
-      case _NixKind.shellNix:
+      case NixKind.shellNix:
         logInfo(
           'dart-runner',
           'Detected shell.nix in $dir — dart commands will run via nix-shell.',
         );
-      case _NixKind.flakeNix:
+      case NixKind.flakeNix:
         logInfo(
           'dart-runner',
           'Detected flake.nix in $dir — dart commands will run via nix develop.',
         );
-      case _NixKind.none:
+      case NixKind.none:
         break;
     }
   }
@@ -96,6 +97,9 @@ Operations:
 
 For long-running operations (analyze, test, run), a session_id is returned.
 Use get_output with the session_id to poll for output.
+
+In a fresh git worktree, run pub-get first: analyze, test, run and pub-run are
+refused until the worktree has its own package config.
 
 Use 'working_dir' (optional) to run commands from a sub-directory of project_dir —
 useful for monorepo packages (e.g. working_dir='packages/foo' for code generation).''',
@@ -194,6 +198,10 @@ const _validOperations = [
   'cancel',
 ];
 
+/// Operations that read the package config. Refused in a git worktree that
+/// has none of its own (see missingWorktreePackageConfig).
+const _guardedOperations = {'analyze', 'test', 'run', 'pub-run'};
+
 Future<CallToolResult> _handleDartRunner(
   Map<String, dynamic> args,
   RequestHandlerExtra extra,
@@ -234,6 +242,14 @@ Future<CallToolResult> _handleDartRunner(
     return validationError('working_dir', resolved.error!);
   }
   final workingDir = resolved.directory!;
+
+  // A fresh git worktree has no package config of its own. Refuse rather
+  // than let Dart resolve packages through the main checkout.
+  if (_guardedOperations.contains(operation)) {
+    if (missingWorktreePackageConfig(workingDir) case final message?) {
+      return validationError('project_dir', message);
+    }
+  }
 
   try {
     switch (operation) {
@@ -313,14 +329,19 @@ Future<CallToolResult> _handleDartRunner(
           1,
           200,
         );
-        return _getOutput(sessionManager, sessionId, chunkIndex, maxChunks);
+        return sessionOutputResult(
+          sessionManager,
+          sessionId,
+          chunkIndex,
+          maxChunks,
+        );
 
       case 'list_sessions':
-        return _listSessions(sessionManager);
+        return listSessionsResult(sessionManager);
 
       case 'cancel':
         final sessionId = args['session_id'] as String?;
-        return await _cancelSession(sessionManager, sessionId);
+        return await cancelSessionResult(sessionManager, sessionId);
 
       default:
         return validationError('operation', 'Unknown operation: $operation');
@@ -340,181 +361,6 @@ List<String>? _getExtraArgs(Map<String, dynamic> args) {
   return null;
 }
 
-/// Kind of nix environment detected for a project directory.
-enum _NixKind { none, shellNix, flakeNix }
-
-/// Cache of nix-kind detection keyed on absolute project directory.
-/// Avoids re-checking the filesystem on every MCP invocation.
-final Map<String, _NixKind> _nixKindCache = {};
-
-/// Detect whether a project uses nix-shell / nix flake.
-///
-/// Preference order: `shell.nix` > `flake.nix` > none.
-/// `shell.nix` wins because a project may ship both (flake for builds,
-/// shell.nix for dev env) and we specifically want the dev-env Dart SDK.
-_NixKind _detectNixKind(Directory workingDir) {
-  final key = workingDir.path;
-  final cached = _nixKindCache[key];
-  if (cached != null) return cached;
-
-  _NixKind kind;
-  if (File('${workingDir.path}/shell.nix').existsSync()) {
-    kind = _NixKind.shellNix;
-  } else if (File('${workingDir.path}/flake.nix').existsSync()) {
-    kind = _NixKind.flakeNix;
-  } else {
-    kind = _NixKind.none;
-  }
-  _nixKindCache[key] = kind;
-  return kind;
-}
-
-/// POSIX single-quote escape: wraps [arg] in single quotes, escaping any
-/// embedded single quote as `'\''`. Safe to pass through `sh -c` / `--run`.
-String _posixSingleQuoteEscape(String arg) {
-  return "'${arg.replaceAll("'", r"'\''")}'";
-}
-
-bool? _nixShellAvailableCache;
-bool? _nixAvailableCache;
-
-bool _whichExists(String binary) {
-  try {
-    final result = Process.runSync('which', [binary]);
-    return result.exitCode == 0;
-  } on ProcessException {
-    return false;
-  }
-}
-
-bool _nixShellAvailable() =>
-    _nixShellAvailableCache ??= _whichExists('nix-shell');
-bool _nixAvailable() => _nixAvailableCache ??= _whichExists('nix');
-
-/// The resolved command to execute for a given dart invocation.
-///
-/// If [error] is non-null the caller must return it directly without
-/// executing anything.
-class _ResolvedCommand {
-  final String executable;
-  final List<String> args;
-  final _NixKind kind;
-  final CallToolResult? error;
-  _ResolvedCommand(this.executable, this.args, this.kind, {this.error});
-
-  String get display => '$executable ${args.join(' ')}';
-}
-
-/// Tracks per-project dirs we've already warned about to avoid log spam when
-/// fallback mode is active.
-final Set<String> _fallbackWarned = {};
-
-/// Given the project [workingDir] and the requested dart [dartArgs],
-/// return the concrete (executable, args) pair to spawn. When the project
-/// declares a nix environment, the dart command is wrapped so the
-/// project-pinned toolchain is used.
-///
-/// Behaviour when a required nix binary is missing on PATH:
-/// - [allowFallback] = false (default): returns a `_ResolvedCommand` whose
-///   [error] is a friendly JSON error telling the user to install Nix. The
-///   caller should return that error directly without executing anything.
-/// - [allowFallback] = true: logs a one-time warning per project and
-///   falls back to running the system `dart` directly, unwrapped. Use this
-///   when the operator explicitly opted in via `--allow-toolchain-fallback`
-///   and accepts that the wrong SDK may be used.
-///
-/// Strategy (see task memory for rationale / timings):
-/// - shell.nix → `nix-shell --run "<escaped dart ...>" shell.nix`
-///   (impure — inherits PATH and reuses the cached nix store derivation,
-///   so only the first invocation pays the shell-build cost).
-/// - flake.nix → `nix develop --command dart <args>` (no escaping needed).
-/// - otherwise → `dart <args>` unchanged.
-_ResolvedCommand _getDartCommand(
-  Directory projectRoot,
-  List<String> dartArgs, {
-  required bool allowFallback,
-}) {
-  final kind = _detectNixKind(projectRoot);
-  switch (kind) {
-    case _NixKind.none:
-      return _ResolvedCommand('dart', dartArgs, kind);
-    case _NixKind.shellNix:
-      if (!_nixShellAvailable()) {
-        return _handleMissingNixBinary(
-          projectRoot: projectRoot,
-          dartArgs: dartArgs,
-          kind: kind,
-          binary: 'nix-shell',
-          declared: 'shell.nix',
-          allowFallback: allowFallback,
-        );
-      }
-      final runCmd = [
-        'dart',
-        ...dartArgs,
-      ].map(_posixSingleQuoteEscape).join(' ');
-      return _ResolvedCommand('nix-shell', [
-        '--run',
-        runCmd,
-        '${projectRoot.path}/shell.nix',
-      ], kind);
-    case _NixKind.flakeNix:
-      if (!_nixAvailable()) {
-        return _handleMissingNixBinary(
-          projectRoot: projectRoot,
-          dartArgs: dartArgs,
-          kind: kind,
-          binary: 'nix',
-          declared: 'flake.nix',
-          allowFallback: allowFallback,
-        );
-      }
-      return _ResolvedCommand('nix', [
-        'develop',
-        '--command',
-        'dart',
-        ...dartArgs,
-      ], kind);
-  }
-}
-
-_ResolvedCommand _handleMissingNixBinary({
-  required Directory projectRoot,
-  required List<String> dartArgs,
-  required _NixKind kind,
-  required String binary,
-  required String declared,
-  required bool allowFallback,
-}) {
-  if (allowFallback) {
-    if (_fallbackWarned.add(projectRoot.path)) {
-      logWarning(
-        'dart-runner',
-        "Project ${projectRoot.path} declares $declared but '$binary' is "
-            "not on PATH. --allow-toolchain-fallback is set; falling back "
-            "to the system dart. The pinned toolchain is NOT being used.",
-      );
-    }
-    return _ResolvedCommand('dart', dartArgs, _NixKind.none);
-  }
-  return _ResolvedCommand(
-    'dart',
-    dartArgs,
-    kind,
-    error: textResult(
-      jsonEncode({
-        'status': 'error',
-        'error':
-            "Project declares $declared but the '$binary' binary was "
-            "not found on PATH. Install Nix (https://nixos.org/download), "
-            "remove $declared to use the system dart, or restart the server "
-            "with --allow-toolchain-fallback to allow a warning-and-fallback "
-            "to the system dart.",
-      }),
-    ),
-  );
-}
-
 /// Start a long-running Dart command with progress notifications
 Future<CallToolResult> _startDartCommandWithProgress(
   RequestHandlerExtra extra,
@@ -525,7 +371,7 @@ Future<CallToolResult> _startDartCommandWithProgress(
   List<String> dartArgs, {
   required bool allowFallback,
 }) async {
-  final cmd = _getDartCommand(
+  final cmd = getDartCommand(
     projectRoot,
     dartArgs,
     allowFallback: allowFallback,
@@ -579,7 +425,7 @@ Future<CallToolResult> _runDartCommandSync(
   List<String> dartArgs, {
   required bool allowFallback,
 }) async {
-  final cmd = _getDartCommand(
+  final cmd = getDartCommand(
     projectRoot,
     dartArgs,
     allowFallback: allowFallback,
@@ -613,107 +459,4 @@ Future<CallToolResult> _runDartCommandSync(
       'command': cmd.display,
     });
   }
-}
-
-/// Get output chunks from a session
-CallToolResult _getOutput(
-  SessionManager sessionManager,
-  String? sessionId,
-  int chunkIndex,
-  int maxChunks,
-) {
-  if (requireString(sessionId, 'session_id') case final error?) {
-    return error;
-  }
-
-  final session = sessionManager.getSession(sessionId!);
-  if (session == null) {
-    return notFoundError('Session', sessionId);
-  }
-
-  // Get the requested chunk range
-  final totalChunks = session.chunks.length;
-  final startIndex = chunkIndex.clamp(0, totalChunks);
-  final endIndex = (startIndex + maxChunks).clamp(0, totalChunks);
-
-  final chunks = startIndex < totalChunks
-      ? session.chunks.sublist(startIndex, endIndex)
-      : <String>[];
-
-  final hasMoreChunks = endIndex < totalChunks;
-  final nextChunkIndex = hasMoreChunks ? endIndex : null;
-
-  final response = <String, dynamic>{
-    'session_id': sessionId,
-    'operation': session.operation,
-    'description': session.description,
-    'is_complete': session.isComplete,
-    'total_chunks': totalChunks,
-    'chunk_index': startIndex,
-    'chunks_returned': chunks.length,
-    'has_more_chunks': hasMoreChunks || !session.isComplete,
-    'next_chunk_index': nextChunkIndex,
-    'output': chunks.join(''),
-  };
-
-  // Add guidance
-  if (!session.isComplete && !hasMoreChunks) {
-    response['message'] =
-        'Operation still running. Poll again with the same chunk_index to get new output.';
-  } else if (hasMoreChunks) {
-    response['message'] =
-        'More chunks available. Call get_output with chunk_index: $nextChunkIndex';
-  } else if (session.isComplete && !hasMoreChunks) {
-    response['message'] = 'All output has been retrieved. Operation complete.';
-  }
-
-  return textResult(jsonEncode(response));
-}
-
-/// List all sessions
-CallToolResult _listSessions(SessionManager sessionManager) {
-  // Clean up old sessions
-  sessionManager.cleanupOldSessions();
-
-  final sessions = sessionManager.allSessions
-      .map(
-        (s) => {
-          'session_id': s.id,
-          'operation': s.operation,
-          'description': s.description,
-          'is_complete': s.isComplete,
-          'chunks_collected': s.chunks.length,
-          'started_at': s.startedAt.toIso8601String(),
-        },
-      )
-      .toList();
-
-  final response = {'sessions': sessions, 'total': sessions.length};
-
-  return textResult(jsonEncode(response));
-}
-
-/// Cancel a running session
-Future<CallToolResult> _cancelSession(
-  SessionManager sessionManager,
-  String? sessionId,
-) async {
-  if (requireString(sessionId, 'session_id') case final error?) {
-    return error;
-  }
-
-  final session = sessionManager.getSession(sessionId!);
-  if (session == null) {
-    return notFoundError('Session', sessionId);
-  }
-
-  await sessionManager.removeSession(sessionId);
-
-  final response = {
-    'status': 'cancelled',
-    'session_id': sessionId,
-    'message': 'Session has been cancelled and removed.',
-  };
-
-  return textResult(jsonEncode(response));
 }

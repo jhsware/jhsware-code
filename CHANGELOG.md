@@ -1,5 +1,15 @@
 ## Unreleased
 
+### Runners refuse package-resolving operations in a fresh git worktree
+
+A worktree at `<root>/.worktrees/<slug>` has no `.dart_tool/` until `pub get`
+runs there. Dart then walks up the directory tree, finds the main checkout's
+package config and resolves local `package:` imports to the main checkout's
+sources instead of the worktree's. `dart-runner` (`analyze`, `test`, `run`,
+`pub-run`) and `flutter-runner` (`analyze`, `test`, `run`, `build`,
+`pub-run`) now return an error that tells the caller to run `pub-get` first.
+Rebuild + reinstall the runner binaries to pick this up.
+
 ### BREAKING: jhsware_code naming convention (packages, tools, binaries)
 
 All packages now follow one convention based on the `jhsware_code` prefix.
