@@ -1,5 +1,24 @@
 ## Unreleased
 
+### git: worktree operations and unstage
+
+- New `unstage` operation (`files`, or `all=true` / `files: ["."]`). Changes only the index (`git restore --staged`; `git rm --cached` without `-f` in a repository without commits).
+- New `worktree-list`, `worktree-create` (`branch`, `from`), `worktree-merge` (`branch`, `into`, `abort`) and `worktree-remove` (`branch`, `delete_branch`). Worktrees live at `<repo>/.worktrees/<branch-slug>`.
+- `worktree-create` reuses an existing worktree for the branch, copies the project config and links `.fvm` with a byte-for-byte parity check (fail closed), and hides them through anchored entries in the shared `info/exclude`.
+- `worktree-merge` is two-phase: it first merges the base into the branch inside the worktree (conflicts stay there; resolve and commit with `worktree=<branch>`, or `abort=true`), then lands the branch with `--no-ff` in the main checkout. It never switches the main checkout and refuses when it has tracked changes.
+- `worktree-remove` has no force option: it refuses dirty, locked, main and the session's own worktree, and deletes the branch only with `git branch -d`.
+- New `worktree` parameter on `status`, `add`, `unstage`, `commit`, `diff` and `log` runs them inside a worktree, with the main checkout's allowed paths. Only when `project_dir` is the main checkout.
+- The tool definition moved to `packages/git/lib/src/git_tool_definition.dart` (`gitToolDescription`, `gitValidOperations`, `gitAllowedArgsByOperation`); staging lives in `staging_operations.dart`.
+
+### filesystem: edit files in git worktrees
+
+- Paths of the form `.worktrees/<slug>/<path>` read and edit files in a git worktree, with the same allowed paths as the main checkout. Only when `project_dir` is the main checkout.
+- `.worktrees` and `.worktrees/<slug>` cannot be created or changed with the filesystem tool; only the git tool creates and removes worktrees.
+- `read-files` denial text is now `Not allowed for: <path>. ...`.
+- Known limitation: `dart-runner` / `flutter-runner` `working_dir` still rejects `.worktrees`. Run builds and tests in a session registered on the worktree project path.
+
+Rebuild + reinstall the git and filesystem binaries (`build.sh`) to pick this up.
+
 ### Runners refuse package-resolving operations in a fresh git worktree
 
 A worktree at `<root>/.worktrees/<slug>` has no `.dart_tool/` until `pub get`

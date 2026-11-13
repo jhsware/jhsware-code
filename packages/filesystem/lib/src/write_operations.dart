@@ -19,22 +19,36 @@ class FileWriteOperations {
     allowedPaths,
   );
 
+  /// Resolve [path] for writing and check it against the allowed paths.
+  ///
+  /// Returns the resolved path and an error message, which is null when
+  /// the path may be written. Worktree paths (`.worktrees/<slug>/<rest>`)
+  /// need an existing worktree and a non-empty `<rest>`, so `.worktrees`
+  /// and `.worktrees/<slug>` are never created or changed here, also not
+  /// by `create(recursive: true)`.
+  (ResolvedToolPath, String?) _resolve(String path) {
+    final resolved = resolveToolPath(
+      projectDir: workingDir.path,
+      relPath: path,
+      access: WorktreeAccess.write,
+    );
+    if (resolved.error != null) {
+      return (resolved, resolved.errorMessage(_allowedPathsHint));
+    }
+    if (!isAllowedPath(allowedPaths, resolved.permissionPath)) {
+      return (resolved, 'Not allowed for: $path. $_allowedPathsHint');
+    }
+    return (resolved, null);
+  }
+
   /// Create a new directory.
   Future<CallToolResult> createDirectory(String path) async {
-    final pathError = validateRelativePath(path);
+    final (resolved, pathError) = _resolve(path);
     if (pathError != null) {
-      return validationError('path', '$pathError. $_allowedPathsHint');
+      return validationError('path', pathError);
     }
 
-    final dirPath = getAbsolutePath(workingDir, path);
-    if (!isAllowedPath(allowedPaths, dirPath)) {
-      return validationError(
-        'path',
-        'Not allowed for: $path. $_allowedPathsHint',
-      );
-    }
-
-    final directory = Directory(dirPath);
+    final directory = Directory(resolved.absolutePath);
     if (await directory.exists()) {
       return textResult('Directory already exists: $path');
     }
@@ -45,20 +59,12 @@ class FileWriteOperations {
 
   /// Create a new file with optional content.
   Future<CallToolResult> createFile(String path, String? content) async {
-    final pathError = validateRelativePath(path);
+    final (resolved, pathError) = _resolve(path);
     if (pathError != null) {
-      return validationError('path', '$pathError. $_allowedPathsHint');
+      return validationError('path', pathError);
     }
 
-    final filePath = getAbsolutePath(workingDir, path);
-    if (!isAllowedPath(allowedPaths, filePath)) {
-      return validationError(
-        'path',
-        'Not allowed for: $path. $_allowedPathsHint',
-      );
-    }
-
-    final file = File(filePath);
+    final file = File(resolved.absolutePath);
     if (await file.exists()) {
       return validationError('path', 'File already exists: $path');
     }
@@ -95,20 +101,12 @@ class FileWriteOperations {
     int? insertAt,
     bool overwrite = false,
   }) async {
-    final pathError = validateRelativePath(path);
+    final (resolved, pathError) = _resolve(path);
     if (pathError != null) {
-      return validationError('path', '$pathError. $_allowedPathsHint');
+      return validationError('path', pathError);
     }
 
-    final filePath = getAbsolutePath(workingDir, path);
-    if (!isAllowedPath(allowedPaths, filePath)) {
-      return validationError(
-        'path',
-        'Not allowed for: $path. $_allowedPathsHint',
-      );
-    }
-
-    final file = File(filePath);
+    final file = File(resolved.absolutePath);
     if (!await file.exists()) {
       return notFoundError('File', path);
     }
@@ -262,34 +260,20 @@ class FileWriteOperations {
       return validationError('insert_at', 'insert_at must be >= 1');
     }
 
-    // 2. Validate source path
-    final sourcePathError = validateRelativePath(sourcePath);
-    if (sourcePathError != null) {
-      return validationError('path', '$sourcePathError. $_allowedPathsHint');
+    // 2. Validate source path. It is resolved for writing because extract
+    // can cut lines from it.
+    final (source, sourceError) = _resolve(sourcePath);
+    if (sourceError != null) {
+      return validationError('path', sourceError);
     }
-    final absSourcePath = getAbsolutePath(workingDir, sourcePath);
-    if (!isAllowedPath(allowedPaths, absSourcePath)) {
-      return validationError(
-        'path',
-        'Not allowed for: $sourcePath. $_allowedPathsHint',
-      );
-    }
+    final absSourcePath = source.absolutePath;
 
     // 3. Validate destination path
-    final destPathError = validateRelativePath(destinationPath!);
-    if (destPathError != null) {
-      return validationError(
-        'destination',
-        '$destPathError. $_allowedPathsHint',
-      );
+    final (destination, destError) = _resolve(destinationPath!);
+    if (destError != null) {
+      return validationError('destination', destError);
     }
-    final absDestPath = getAbsolutePath(workingDir, destinationPath);
-    if (!isAllowedPath(allowedPaths, absDestPath)) {
-      return validationError(
-        'destination',
-        'Not allowed for: $destinationPath. $_allowedPathsHint',
-      );
-    }
+    final absDestPath = destination.absolutePath;
 
     // 4. Read source file
     final sourceFile = File(absSourcePath);

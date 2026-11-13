@@ -36,9 +36,14 @@ Make sure the task memory is updated as we progress.
 When the parent task is resumed, verify that the dispatched sub-task is completed. Also verify that the sub-task step and task status has been updated. Verify that all changed files have been committed to the correct branch. If the sub-task wasn't properly completed, re-dispatch the sub-task to allow it to fix issues.
 
 ## Working With Branches
-We have implemented git worktree support. Make sure you use the same worktree for all sub-tasks. Do not spawn new worktrees and if there is a worktree that is related to this parent task from a previous run, use that worktree instead of creating a new worktree.
+Use one git worktree per parent task, shared by all its sub-tasks. Worktrees let tasks run in parallel without switching the main checkout, but each one has a cost, so never create more than one per parent task, and reuse the worktree from a previous run.
 
-Using worktrees allows us to work on tasks in parallel. But creating a worktree comes at a cost so we don't want to create more than necessary.
+1. Run git `worktree-list`. If a worktree for this parent task's branch exists, reuse it.
+2. Otherwise run git `worktree-create` with `branch=<task branch>`, once. The worktree lives at `.worktrees/<slug>` (the result shows the slug, e.g. `feat/foo` → `.worktrees/feat-foo`). Record branch and slug in the task memory.
+3. Pass branch and slug to each sub-task. Sub-tasks edit files with the filesystem tool as `.worktrees/<slug>/<path>` (same project-relative path and allowed paths as the main checkout) and run git `status`/`add`/`unstage`/`commit`/`diff`/`log` with `worktree=<branch>`. They do not create branches or merge.
+4. When all sub-tasks are done, run git `worktree-merge branch=<branch>`. On conflicts, resolve them in the worktree with the filesystem tool, run `add` and `commit` with `worktree=<branch>`, and run `worktree-merge` again. If you cannot resolve them, run `worktree-merge branch=<branch> abort=true` and ask the user. If it refuses because the main checkout has uncommitted changes, ask the user to commit or stash them.
+5. After a successful merge, run git `worktree-remove branch=<branch>` (add `delete_branch=true` to also delete the merged branch).
+6. The runners cannot target `.worktrees`. If builds or tests must run in the worktree, ask the user to start a session registered on the worktree project path (`<repo>/.worktrees/<slug>`).
 
 ## Tool Reference
 

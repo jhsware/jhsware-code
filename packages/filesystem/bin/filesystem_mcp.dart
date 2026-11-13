@@ -61,6 +61,8 @@ Operations:
 - edit-file: Edit file content. Insert with insert_at (or startLine without endLine); replace with startLine+endLine (edit complete blocks including any closing statement/line to avoid double entries); overwriting the ENTIRE file requires omitting line params AND passing overwrite:true. Snake_case aliases (start_line/end_line) are accepted
 - extract: Extract lines from one file and insert into another (cut/copy refactoring without passing content to LLM)
 
+Git worktrees: address files in a worktree created by the git tool as .worktrees/<branch-slug>/<path> (same allowed paths as the main checkout; .worktrees and its direct sub-folders are managed by the git tool only).
+
 Unknown or misspelled arguments are rejected with a validation error listing the recognized arguments for the operation.''',
     inputSchema: ToolInputSchema(
       properties: {
