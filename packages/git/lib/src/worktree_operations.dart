@@ -5,14 +5,16 @@ import 'package:mcp_dart/mcp_dart.dart';
 import 'package:path/path.dart' as p;
 
 import 'git_runner.dart';
+import 'worktree_remove.dart';
 import 'worktree_support.dart';
 
-/// Worktree operations: create (or reuse) and list git worktrees at
+/// Worktree operations: create (or reuse), list and remove git worktrees at
 /// `<mainRoot>/.worktrees/<branch-slug>`.
 ///
-/// Nothing here discards work: an existing path is never deleted, and the
-/// only cleanup is of a worktree (and branch) created by the same call when
-/// the project config parity check fails.
+/// Nothing here discards work: an existing path is never deleted, removal
+/// refuses uncommitted changes, and the only forced cleanup is of a
+/// worktree (and branch) created by the same call when the project config
+/// parity check fails.
 class WorktreeOperations {
   /// The git root of the checkout that `project_dir` resolves to. May be
   /// the main worktree or a linked worktree.
@@ -164,6 +166,19 @@ class WorktreeOperations {
     }
     return textResult(lines.join('\n'));
   }
+
+  /// Remove the clean worktree for [branch] under `.worktrees/`, and with
+  /// [deleteBranch] also the branch when it is fully merged. Refuses the
+  /// worktree that [projectDir] lies in. See [removeWorktree].
+  Future<CallToolResult> worktreeRemove(
+    String? branch, {
+    bool deleteBranch = false,
+  }) => removeWorktree(
+    gitRoot: workingDir,
+    projectDir: projectDir,
+    branch: branch,
+    deleteBranch: deleteBranch,
+  );
 
   /// Return the worktree at [target] when it is registered for [branch];
   /// otherwise explain the conflict. Never deletes anything.

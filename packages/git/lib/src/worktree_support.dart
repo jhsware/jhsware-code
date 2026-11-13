@@ -182,21 +182,31 @@ WorktreeEntry? findWorktree(List<WorktreeEntry> entries, String path) {
   return null;
 }
 
-/// [path] with symlinks resolved when it exists, otherwise normalized.
+/// [path] with symlinks resolved, otherwise normalized.
+///
+/// For a path that does not exist (e.g. a worktree whose directory was
+/// deleted), the deepest existing ancestor is resolved and the missing
+/// segments are appended, so it still matches git's resolved spelling.
 String canonicalPath(String path) {
   final normalized = p.normalize(p.absolute(path));
+  var existing = normalized;
+  final missing = <String>[];
   try {
-    final type = FileSystemEntity.typeSync(normalized);
-    if (type == FileSystemEntityType.directory) {
-      return Directory(normalized).resolveSymbolicLinksSync();
+    while (FileSystemEntity.typeSync(existing) ==
+        FileSystemEntityType.notFound) {
+      final parent = p.dirname(existing);
+      if (parent == existing) return normalized;
+      missing.insert(0, p.basename(existing));
+      existing = parent;
     }
-    if (type != FileSystemEntityType.notFound) {
-      return File(normalized).resolveSymbolicLinksSync();
-    }
+    final resolved =
+        FileSystemEntity.typeSync(existing) == FileSystemEntityType.directory
+        ? Directory(existing).resolveSymbolicLinksSync()
+        : File(existing).resolveSymbolicLinksSync();
+    return missing.isEmpty ? resolved : p.joinAll([resolved, ...missing]);
   } on FileSystemException {
-    // Fall through to the normalized spelling.
+    return normalized;
   }
-  return normalized;
 }
 
 /// Whether `git status --porcelain` in [path] reports anything.

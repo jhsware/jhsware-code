@@ -28,6 +28,7 @@ Operations:
 - worktree-list: List worktrees with branch, HEAD and main/locked/prunable/dirty flags
 - worktree-create: Create (or reuse) a worktree for a branch at <repo>/.worktrees/<branch-slug> (new branch from 'from', default HEAD)
 - worktree-merge: Merge a worktree branch into the base checked out in the main checkout: first merges the base into the branch inside the worktree (conflicts stay there), then a --no-ff merge in main that cannot conflict. abort=true aborts a conflicted sync.
+- worktree-remove: Remove a clean worktree under .worktrees/ (refuses uncommitted work; delete_branch=true also deletes the branch if fully merged)
 - log: Show commit history
 - diff: Show changes (optionally compare branches/commits with target parameter)
 - signing-status: Check SSH/GPG signing configuration and status
@@ -47,7 +48,7 @@ final gitToolInputSchema = ToolInputSchema(
     ),
     'branch': JsonSchema.string(
       description:
-          'Branch name (for branch-create, branch-switch, merge, worktree-create, worktree-merge)',
+          'Branch name (for branch-create, branch-switch, merge, worktree-create, worktree-merge, worktree-remove)',
     ),
     'from': JsonSchema.string(
       description:
@@ -102,6 +103,10 @@ final gitToolInputSchema = ToolInputSchema(
       description:
           'Abort an in-progress worktree-merge sync in the worktree (for worktree-merge). Default: false',
     ),
+    'delete_branch': JsonSchema.boolean(
+      description:
+          'Also delete the branch after removing its worktree, only if fully merged (for worktree-remove). Default: false',
+    ),
   },
   required: ['project_dir'],
 );
@@ -126,6 +131,7 @@ const gitValidOperations = [
   'worktree-list',
   'worktree-create',
   'worktree-merge',
+  'worktree-remove',
   'log',
   'diff',
   'signing-status',
@@ -163,6 +169,7 @@ final gitAllowedArgsByOperation = <String, Set<String>>{
   'worktree-list': _commonGitArgs,
   'worktree-create': {..._commonGitArgs, 'branch', 'from'},
   'worktree-merge': {..._commonGitArgs, 'branch', 'into', 'abort'},
+  'worktree-remove': {..._commonGitArgs, 'branch', 'delete_branch'},
   'log': {..._commonGitArgs, 'max_count', 'worktree'},
   'diff': {..._commonGitArgs, 'target', 'worktree'},
   'signing-status': _commonGitArgs,

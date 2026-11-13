@@ -287,6 +287,14 @@ Future<CallToolResult> _dispatch(
         into: args['into'] as String?,
         abort: args['abort'] as bool? ?? false,
       );
+    case 'worktree-remove':
+      // worktree-remove does not accept `worktree`, so the worktree ops
+      // carry the session's resolved project_dir (the "session runs in this
+      // worktree" guard depends on it).
+      return ops.worktree.worktreeRemove(
+        args['branch'] as String?,
+        deleteBranch: args['delete_branch'] as bool? ?? false,
+      );
     case 'log':
       return ops.git.log((args['max_count'] as num?)?.toInt() ?? 10);
     case 'diff':
