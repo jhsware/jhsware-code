@@ -7,6 +7,7 @@
 library;
 
 export 'src/exceptions.dart';
+export 'src/git_root.dart';
 export 'src/http_client.dart';
 export 'src/line_endings.dart';
 export 'src/logging.dart';
