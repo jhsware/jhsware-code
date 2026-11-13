@@ -27,6 +27,7 @@ Operations:
 - remote-list: List remotes with their fetch/push URLs
 - worktree-list: List worktrees with branch, HEAD and main/locked/prunable/dirty flags
 - worktree-create: Create (or reuse) a worktree for a branch at <repo>/.worktrees/<branch-slug> (new branch from 'from', default HEAD)
+- worktree-merge: Merge a worktree branch into the base checked out in the main checkout: first merges the base into the branch inside the worktree (conflicts stay there), then a --no-ff merge in main that cannot conflict. abort=true aborts a conflicted sync.
 - log: Show commit history
 - diff: Show changes (optionally compare branches/commits with target parameter)
 - signing-status: Check SSH/GPG signing configuration and status
@@ -46,7 +47,7 @@ final gitToolInputSchema = ToolInputSchema(
     ),
     'branch': JsonSchema.string(
       description:
-          'Branch name (for branch-create, branch-switch, merge, worktree-create)',
+          'Branch name (for branch-create, branch-switch, merge, worktree-create, worktree-merge)',
     ),
     'from': JsonSchema.string(
       description:
@@ -93,6 +94,14 @@ final gitToolInputSchema = ToolInputSchema(
       description:
           'Branch of a worktree created with worktree-create. Runs the operation inside that worktree (for status, add, unstage, commit, diff, log). Only when project_dir is the main checkout. Responses start with [worktree <branch>: .worktrees/<slug>].',
     ),
+    'into': JsonSchema.string(
+      description:
+          'Base branch for worktree-merge. Must be the branch checked out in the main checkout. Default: that branch',
+    ),
+    'abort': JsonSchema.boolean(
+      description:
+          'Abort an in-progress worktree-merge sync in the worktree (for worktree-merge). Default: false',
+    ),
   },
   required: ['project_dir'],
 );
@@ -116,6 +125,7 @@ const gitValidOperations = [
   'remote-list',
   'worktree-list',
   'worktree-create',
+  'worktree-merge',
   'log',
   'diff',
   'signing-status',
@@ -152,6 +162,7 @@ final gitAllowedArgsByOperation = <String, Set<String>>{
   'remote-list': _commonGitArgs,
   'worktree-list': _commonGitArgs,
   'worktree-create': {..._commonGitArgs, 'branch', 'from'},
+  'worktree-merge': {..._commonGitArgs, 'branch', 'into', 'abort'},
   'log': {..._commonGitArgs, 'max_count', 'worktree'},
   'diff': {..._commonGitArgs, 'target', 'worktree'},
   'signing-status': _commonGitArgs,

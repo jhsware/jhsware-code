@@ -278,6 +278,15 @@ Future<CallToolResult> _dispatch(
         args['branch'] as String?,
         args['from'] as String?,
       );
+    case 'worktree-merge':
+      // worktree-merge does not accept `worktree`, so workingDir is the
+      // session's git root.
+      return worktreeMerge(
+        gitRoot: workingDir,
+        branch: args['branch'] as String?,
+        into: args['into'] as String?,
+        abort: args['abort'] as bool? ?? false,
+      );
     case 'log':
       return ops.git.log((args['max_count'] as num?)?.toInt() ?? 10);
     case 'diff':

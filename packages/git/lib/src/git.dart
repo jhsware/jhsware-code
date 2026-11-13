@@ -11,6 +11,7 @@ export 'operations.dart';
 export 'signing.dart';
 export 'ssh_agent.dart';
 export 'staging_operations.dart';
+export 'worktree_merge.dart';
 export 'worktree_operations.dart';
 export 'worktree_support.dart';
 export 'worktree_target.dart';
