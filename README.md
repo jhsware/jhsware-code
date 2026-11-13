@@ -31,6 +31,15 @@ Package `jhsware_code_filesystem`, tool `filesystem`. File system operations wit
 - `edit-file` - Edit existing files (insert or replace lines; whole-file overwrite requires `overwrite: true`)
 - `extract` - Extract lines from one file and insert into another
 
+#### Editing files in a git worktree
+
+When `project_dir` is the main checkout of a git repository, a path of the form `.worktrees/<slug>/<path>` reads or edits `<path>` in the git worktree at `<repo>/.worktrees/<slug>` (see [Working in a git worktree](#working-in-a-git-worktree)). `<path>` is the same project-relative path as in the main checkout, and the same allowed paths apply: `.worktrees/feat-foo/packages/x.dart` is allowed exactly when `packages/x.dart` is.
+
+- Only existing git worktrees directly under `.worktrees/` are accepted.
+- Only the git tool creates and removes worktree folders (`worktree-create` / `worktree-remove`). The filesystem tool cannot create or change `.worktrees` or `.worktrees/<slug>` itself, and it has no delete operation.
+- Reading bare `.worktrees` returns a pointer to the git `worktree-list` operation. `list-content` and `search-text` skip hidden folders, so address a worktree explicitly as `.worktrees/<slug>/<path>`.
+- In a session registered on a worktree project path, `.worktrees/...` paths are refused; use plain project-relative paths there.
+
 ### 2. Git MCP (`packages/git/bin/git_mcp.dart`)
 Package `jhsware_code_git`, tool `git`. Git version control operations with SSH/GPG signing support:
 - `status` - Show working tree status
@@ -38,7 +47,8 @@ Package `jhsware_code_git`, tool `git`. Git version control operations with SSH/
 - `branch-list` - List all branches
 - `branch-switch` - Switch to a branch
 - `merge` - Merge a branch into current branch
-- `add` - Stage files for commit
+- `add` - Stage files for commit (`files`, or `all=true` for all changes)
+- `unstage` - Unstage files and keep the working tree changes (`files`, or `all=true` / `files: ["."]` for all staged files in the allowed paths)
 - `commit` - Commit staged changes (supports SSH and GPG signing)
 - `stash` - Stash current changes
 - `stash-list` - List all stashes
@@ -47,9 +57,42 @@ Package `jhsware_code_git`, tool `git`. Git version control operations with SSH/
 - `tag-create` - Create a new tag
 - `tag-list` - List all tags
 - `remote-list` - List remotes with their fetch/push URLs
+- `worktree-list` - List worktrees with branch, short HEAD and `main` / `locked` / `prunable` / `dirty` flags
+- `worktree-create` - Create (or reuse) the worktree for `branch` at `<repo>/.worktrees/<branch-slug>`; a new branch starts at `from` (default: HEAD)
+- `worktree-merge` - Merge the worktree `branch` into the branch checked out in the main checkout (`into`, default: that branch), in two phases; `abort=true` aborts a conflicted sync
+- `worktree-remove` - Remove the clean worktree for `branch`; `delete_branch=true` also deletes the branch if it is fully merged
 - `log` - Show commit history
 - `diff` - Show changes
 - `signing-status` - Check SSH/GPG signing configuration
+
+`unstage` changes only the index (`git restore --staged`). In a repository without commits it uses `git rm --cached` without `-f`, so git refuses when the staged content differs from the working tree.
+
+#### Working in a git worktree
+
+A worktree lets an agent work on a branch without switching the main checkout. Worktrees live at `<repo>/.worktrees/<branch-slug>`. The slug replaces characters outside `A-Z a-z 0-9 . _ -` with `-` (`feat/foo` → `.worktrees/feat-foo`). `.worktrees/` is added to the repository's shared `info/exclude`, so it never shows up as untracked.
+
+Pass `worktree=<branch>` to `status`, `add`, `unstage`, `commit`, `diff` or `log` to run them inside that branch's worktree. This only works when `project_dir` is the main checkout. The worktree gets exactly the allowed paths of the registered project, and responses start with `[worktree <branch>: .worktrees/<slug>]`.
+
+Workflow:
+
+1. **Create**: `worktree-list` first. Reuse the worktree if one exists for the branch. Otherwise run `worktree-create branch=<branch>` (optionally `from=<ref>` for a new branch). Calling it again for the same branch returns the existing worktree.
+2. **Edit**: use the filesystem tool with `.worktrees/<slug>/<path>`, where `<path>` is the same project-relative path as in the main checkout (see the Filesystem MCP section).
+3. **Commit**: `add` and `commit` with `worktree=<branch>`.
+4. **Merge**: `worktree-merge branch=<branch>`.
+   - *Phase A (sync, in the worktree)*: if the base has commits that the branch lacks, the base is merged into the branch inside the worktree. Conflicts stay in the worktree, and the call lists the conflicted files as `.worktrees/<slug>/<file>`. Resolve them with the filesystem tool, run `add` and `commit` with `worktree=<branch>`, and call `worktree-merge` again. Or call `worktree-merge branch=<branch> abort=true` to abort that sync merge.
+   - *Phase B (land, in the main checkout)*: `git merge --no-ff <branch>`. After phase A the branch contains the base, so this cannot conflict. If it fails anyway, the merge in the main checkout is aborted.
+5. **Remove**: `worktree-remove branch=<branch>`, optionally with `delete_branch=true`. The worktree and branch are kept after a merge until you remove them.
+
+Guard rails:
+
+- No force options. `worktree-remove` runs `git worktree remove` without `--force` and deletes the branch only with `git branch -d`, never `-D`. An unmerged branch is kept and the result says so.
+- The main checkout is never switched to another branch. `into` must be the branch checked out there. `worktree-merge` refuses when the main checkout has a detached HEAD, a merge or rebase in progress, or uncommitted changes to tracked files.
+- `worktree-merge` refuses when the worktree has uncommitted changes (untracked files included) or a merge or rebase in progress (for example an unresolved sync; the error lists the conflicted files and next steps). It does nothing when the branch has no new non-merge commits.
+- `worktree-remove` refuses the main worktree, a worktree outside `.worktrees/`, a locked worktree, a worktree with uncommitted changes (untracked files included; ignored files do not count), a worktree with a merge or rebase in progress, and the worktree that the session's own `project_dir` lies in. A registered worktree whose folder is gone is pruned.
+- Config parity at create: the project's `jhsware_code.yaml` / `jhsware-code.yaml` is copied into the worktree's project folder and compared byte by byte. If they differ, or the copy fails, a newly created worktree is rolled back (fail closed). `.fvm` is linked from the original project. The copied config and the `.fvm` link are hidden through anchored entries in the shared `info/exclude`. Side effect: an untracked config file at the same path in the main checkout is hidden from `git status` too.
+- `worktree-create` never deletes an existing path. A path that exists but is not the worktree for that branch is reported, not replaced.
+
+Limitation: the `dart-runner` and `flutter-runner` `working_dir` argument rejects hidden segments, so a session registered on the main checkout cannot build, analyze or test inside `.worktrees/<slug>`. To do that, start a session with `--project-dir` set to the worktree's project path (`<repo>/.worktrees/<slug>[/<project>]`) and run `pub-get` there first. In such a session, paths are plain project-relative paths: the filesystem tool refuses `.worktrees/...` paths and the git tool refuses `worktree=`.
 
 #### Monorepo support
 
@@ -107,6 +150,8 @@ Package `jhsware_code_flutter_runner`, tool `flutter-runner`. Run Flutter progra
 - `get_output` - Poll for process output
 - `list_sessions` - List active sessions
 - `cancel` - Cancel a running session
+Both runners refuse `working_dir` values with hidden segments, so they cannot target `.worktrees/<slug>` from a session on the main checkout. In a fresh worktree session, run `pub-get` first; until then the package-resolving operations are refused. See [Working in a git worktree](#working-in-a-git-worktree).
+
 
 ### 7. Fetch MCP (`packages/fetch/bin/fetch_mcp.dart`)
 Package `jhsware_code_fetch`, tools `fetch`, `fetch-links`, `fetch-and-transform`. URL fetching with HTML to Markdown conversion:
