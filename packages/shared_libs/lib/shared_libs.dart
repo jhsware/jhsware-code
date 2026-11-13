@@ -21,3 +21,4 @@ export 'src/session_manager.dart';
 export 'src/session_results.dart';
 export 'src/sqlite_helpers.dart';
 export 'src/validation.dart';
+export 'src/worktree_package_config.dart';
