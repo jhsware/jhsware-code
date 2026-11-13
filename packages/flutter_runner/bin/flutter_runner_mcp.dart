@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:jhsware_code_flutter_runner/src/fvm_resolver.dart';
 import 'package:jhsware_code_shared_libs/shared_libs.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
@@ -360,14 +361,19 @@ Future<CallToolResult> _handleFlutterRunner(
           1,
           200,
         );
-        return _getOutput(sessionManager, sessionId, chunkIndex, maxChunks);
+        return sessionOutputResult(
+          sessionManager,
+          sessionId,
+          chunkIndex,
+          maxChunks,
+        );
 
       case 'list_sessions':
-        return _listSessions(sessionManager);
+        return listSessionsResult(sessionManager);
 
       case 'cancel':
         final sessionId = args['session_id'] as String?;
-        return await _cancelSession(sessionManager, sessionId);
+        return await cancelSessionResult(sessionManager, sessionId);
 
       default:
         return validationError('operation', 'Unknown operation: $operation');
@@ -387,18 +393,6 @@ List<String>? _getExtraArgs(Map<String, dynamic> args) {
   return null;
 }
 
-/// Get the Flutter executable and arguments
-(String, List<String>) _getFlutterCommand(
-  bool useFvm,
-  List<String> flutterArgs,
-) {
-  if (useFvm) {
-    return ('fvm', ['flutter', ...flutterArgs]);
-  } else {
-    return ('flutter', flutterArgs);
-  }
-}
-
 /// Start a long-running Flutter command with progress notifications
 Future<CallToolResult> _startFlutterCommandWithProgress(
   RequestHandlerExtra extra,
@@ -408,7 +402,7 @@ Future<CallToolResult> _startFlutterCommandWithProgress(
   String operation,
   List<String> flutterArgs,
 ) async {
-  final (executable, cmdArgs) = _getFlutterCommand(useFvm, flutterArgs);
+  final (executable, cmdArgs) = flutterCommand(useFvm, flutterArgs);
   final commandStr = useFvm
       ? 'fvm flutter ${flutterArgs.join(' ')}'
       : 'flutter ${flutterArgs.join(' ')}';
@@ -459,7 +453,7 @@ Future<CallToolResult> _runFlutterCommandSync(
   List<String> flutterArgs,
 ) async {
   try {
-    final (executable, args) = _getFlutterCommand(useFvm, flutterArgs);
+    final (executable, args) = flutterCommand(useFvm, flutterArgs);
     final commandStr = useFvm
         ? 'fvm flutter ${flutterArgs.join(' ')}'
         : 'flutter ${flutterArgs.join(' ')}';
@@ -487,192 +481,4 @@ Future<CallToolResult> _runFlutterCommandSync(
       'command': 'flutter ${flutterArgs.join(' ')}',
     });
   }
-}
-
-/// Get output chunks from a session
-CallToolResult _getOutput(
-  SessionManager sessionManager,
-  String? sessionId,
-  int chunkIndex,
-  int maxChunks,
-) {
-  if (requireString(sessionId, 'session_id') case final error?) {
-    return error;
-  }
-
-  final session = sessionManager.getSession(sessionId!);
-  if (session == null) {
-    return notFoundError('Session', sessionId);
-  }
-
-  // Get the requested chunk range
-  final totalChunks = session.chunks.length;
-  final startIndex = chunkIndex.clamp(0, totalChunks);
-  final endIndex = (startIndex + maxChunks).clamp(0, totalChunks);
-
-  final chunks = startIndex < totalChunks
-      ? session.chunks.sublist(startIndex, endIndex)
-      : <String>[];
-
-  final hasMoreChunks = endIndex < totalChunks;
-  final nextChunkIndex = hasMoreChunks ? endIndex : null;
-
-  final response = <String, dynamic>{
-    'session_id': sessionId,
-    'operation': session.operation,
-    'description': session.description,
-    'is_complete': session.isComplete,
-    'total_chunks': totalChunks,
-    'chunk_index': startIndex,
-    'chunks_returned': chunks.length,
-    'has_more_chunks': hasMoreChunks || !session.isComplete,
-    'next_chunk_index': nextChunkIndex,
-    'output': chunks.join(''),
-  };
-
-  // Add guidance
-  if (!session.isComplete && !hasMoreChunks) {
-    response['message'] =
-        'Operation still running. Poll again with the same chunk_index to get new output.';
-  } else if (hasMoreChunks) {
-    response['message'] =
-        'More chunks available. Call get_output with chunk_index: $nextChunkIndex';
-  } else if (session.isComplete && !hasMoreChunks) {
-    response['message'] = 'All output has been retrieved. Operation complete.';
-  }
-
-  return textResult(jsonEncode(response));
-}
-
-/// List all sessions
-CallToolResult _listSessions(SessionManager sessionManager) {
-  // Clean up old sessions
-  sessionManager.cleanupOldSessions();
-
-  final sessions = sessionManager.allSessions
-      .map(
-        (s) => {
-          'session_id': s.id,
-          'operation': s.operation,
-          'description': s.description,
-          'is_complete': s.isComplete,
-          'chunks_collected': s.chunks.length,
-          'started_at': s.startedAt.toIso8601String(),
-        },
-      )
-      .toList();
-
-  final response = {'sessions': sessions, 'total': sessions.length};
-
-  return textResult(jsonEncode(response));
-}
-
-/// Cancel a running session
-Future<CallToolResult> _cancelSession(
-  SessionManager sessionManager,
-  String? sessionId,
-) async {
-  if (requireString(sessionId, 'session_id') case final error?) {
-    return error;
-  }
-
-  final session = sessionManager.getSession(sessionId!);
-  if (session == null) {
-    return notFoundError('Session', sessionId);
-  }
-
-  await sessionManager.removeSession(sessionId);
-
-  final response = {
-    'status': 'cancelled',
-    'session_id': sessionId,
-    'message': 'Session has been cancelled and removed.',
-  };
-
-  return textResult(jsonEncode(response));
-}
-
-/// Per-project FVM resolution.
-class FvmResolver {
-  /// When true, projects that declare `.fvm/` but have no `fvm` binary on
-  /// PATH are transparently downgraded to "use system flutter" with a
-  /// single warning per project (the pinned SDK is NOT used). When false
-  /// (default), the resolver reports `fvmBinaryMissing: true` and callers
-  /// should fail fast.
-  final bool allowFallback;
-
-  final Map<String, FvmResolution> _cache = {};
-  final Set<String> _fallbackWarned = {};
-  bool? _fvmBinaryAvailable;
-
-  FvmResolver({this.allowFallback = false});
-
-  Future<FvmResolution> resolve(String projectDir) async {
-    final cached = _cache[projectDir];
-    if (cached != null) return cached;
-
-    final fvmDir = Directory('$projectDir/.fvm');
-    final hasFvmDir = await fvmDir.exists();
-
-    if (!hasFvmDir) {
-      final res = const FvmResolution(useFvm: false, fvmBinaryMissing: false);
-      _cache[projectDir] = res;
-      return res;
-    }
-
-    // .fvm exists - we need fvm on PATH to honor the pinned version.
-    final fvmAvailable = await _checkFvmBinary();
-    if (fvmAvailable) {
-      final res = const FvmResolution(useFvm: true, fvmBinaryMissing: false);
-      _cache[projectDir] = res;
-      return res;
-    }
-
-    if (allowFallback) {
-      if (_fallbackWarned.add(projectDir)) {
-        logWarning(
-          'flutter-runner',
-          "Project $projectDir has .fvm but the 'fvm' binary is not on "
-              "PATH. --allow-toolchain-fallback is set; falling back to "
-              "the system flutter. The pinned SDK is NOT being used.",
-        );
-      }
-      final res = const FvmResolution(useFvm: false, fvmBinaryMissing: false);
-      _cache[projectDir] = res;
-      return res;
-    }
-
-    final res = const FvmResolution(useFvm: false, fvmBinaryMissing: true);
-    _cache[projectDir] = res;
-    return res;
-  }
-
-  Future<bool> _checkFvmBinary() async {
-    final cached = _fvmBinaryAvailable;
-    if (cached != null) return cached;
-    try {
-      final result = await Process.run('which', ['fvm']);
-      final available = result.exitCode == 0;
-      _fvmBinaryAvailable = available;
-      return available;
-    } catch (_) {
-      _fvmBinaryAvailable = false;
-      return false;
-    }
-  }
-}
-
-/// Resolution for a single project_dir's FVM status.
-
-class FvmResolution {
-  /// True when the project has .fvm AND fvm is on PATH; commands should be
-  /// prefixed with `fvm`.
-  final bool useFvm;
-
-  /// True when the project has .fvm but the `fvm` binary is missing on the
-  /// host. Caller should surface a friendly install hint and not silently
-  /// fall back to the system flutter (which would use the wrong SDK).
-  final bool fvmBinaryMissing;
-
-  const FvmResolution({required this.useFvm, required this.fvmBinaryMissing});
 }

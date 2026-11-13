@@ -18,5 +18,6 @@ export 'src/prompt_pack_service.dart';
 export 'src/result_helpers.dart';
 export 'src/server_arguments.dart';
 export 'src/session_manager.dart';
+export 'src/session_results.dart';
 export 'src/sqlite_helpers.dart';
 export 'src/validation.dart';
