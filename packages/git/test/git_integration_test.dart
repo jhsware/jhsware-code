@@ -1612,7 +1612,7 @@ Expire-Date: 0
         p.join(subLibDir, 'foo.dart'),
       ).writeAsString('void foo() { /* v2 */ }');
 
-      final gitOps = GitOperations(
+      final stagingOps = StagingOperations(
         workingDir: repoDir,
         projectDir: subProjectDir,
         allowedPaths: [subLibDir],
@@ -1624,7 +1624,7 @@ Expire-Date: 0
       );
 
       // Stage via relative path (resolved against projectDir)
-      var result = await gitOps.add(['lib/foo.dart']);
+      var result = await stagingOps.add(['lib/foo.dart']);
       var text = (result.content.first as TextContent).text;
       expect(text, contains('Staged'));
 
@@ -1660,13 +1660,13 @@ Expire-Date: 0
         p.join(repoDir.path, 'README.md'),
       ).writeAsString('# Monorepo updated');
 
-      final gitOps = GitOperations(
+      final stagingOps = StagingOperations(
         workingDir: repoDir,
         projectDir: subProjectDir,
         allowedPaths: [subLibDir],
       );
 
-      final result = await gitOps.add(null, all: true);
+      final result = await stagingOps.add(null, all: true);
       final text = (result.content.first as TextContent).text;
       expect(text, contains('Staged 1 file(s)'));
       expect(text, contains('Skipped (outside allowed paths)'));

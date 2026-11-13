@@ -306,13 +306,13 @@ void main() {
       final fooFile = File(p.join(subLibDir, 'foo.dart'));
       await fooFile.writeAsString('void main() {}');
 
-      final gitOps = GitOperations(
+      final stagingOps = StagingOperations(
         workingDir: repoDir,
         projectDir: subProjectDir,
         allowedPaths: [subLibDir],
       );
 
-      final result = await gitOps.add(['lib/foo.dart']);
+      final result = await stagingOps.add(['lib/foo.dart']);
       final text = (result.content.first as TextContent).text;
       expect(text, contains('Staged'));
     });
@@ -322,13 +322,13 @@ void main() {
       final outsideFile = File(p.join(repoDir.path, 'README.md'));
       await outsideFile.writeAsString('# Repo');
 
-      final gitOps = GitOperations(
+      final stagingOps = StagingOperations(
         workingDir: repoDir,
         projectDir: subProjectDir,
         allowedPaths: [subLibDir],
       );
 
-      final result = await gitOps.add([outsideFile.path]);
+      final result = await stagingOps.add([outsideFile.path]);
       final text = (result.content.first as TextContent).text;
       expect(text, contains('allowed paths'));
     });
@@ -352,13 +352,13 @@ void main() {
       await insideFile.writeAsString('void bar() { /* changed */ }');
       await outsideFile.writeAsString('# Repo updated');
 
-      final gitOps = GitOperations(
+      final stagingOps = StagingOperations(
         workingDir: repoDir,
         projectDir: subProjectDir,
         allowedPaths: [subLibDir],
       );
 
-      final result = await gitOps.add(null, all: true);
+      final result = await stagingOps.add(null, all: true);
       final text = (result.content.first as TextContent).text;
       expect(text, contains('Staged 1 file(s)'));
       expect(text, contains('Skipped (outside allowed paths)'));

@@ -6,6 +6,8 @@ library;
 export 'commit_operations.dart';
 export 'git_root.dart';
 export 'git_runner.dart';
+export 'git_tool_definition.dart';
 export 'operations.dart';
 export 'signing.dart';
 export 'ssh_agent.dart';
+export 'staging_operations.dart';

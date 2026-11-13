@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:git/git.dart' hide runGit;
 import 'package:mcp_dart/mcp_dart.dart';
-import 'package:path/path.dart' as p;
 
 import 'package:jhsware_code_shared_libs/shared_libs.dart';
 
@@ -10,8 +9,9 @@ import 'git_runner.dart';
 
 /// Git operations handler.
 ///
-/// Provides branch, merge, staging, tag, log, and diff operations
-/// as methods returning [CallToolResult].
+/// Provides branch, merge, tag, remote, log, and diff operations
+/// as methods returning [CallToolResult]. Staging lives in
+/// `StagingOperations` (staging_operations.dart).
 class GitOperations {
   /// The git repository root — used as CWD for all git commands.
   final Directory workingDir;
@@ -178,146 +178,6 @@ class GitOperations {
     return result.exitCode == 0;
   }
 
-  /// Stage files.
-  Future<CallToolResult> add(List<String>? files, {bool all = false}) async {
-    if (all) {
-      final statusResult = await runGit(workingDir, ['status', '--porcelain']);
-      if (statusResult.exitCode != 0) {
-        return textResult('Error getting status: ${statusResult.stderr}');
-      }
-
-      final statusOutput = statusResult.stdout as String;
-      if (statusOutput.trim().isEmpty) {
-        return textResult('Nothing to stage');
-      }
-
-      final absFilesToAdd = <String>[];
-      final deniedFiles = <String>[];
-
-      for (final line in statusOutput.split('\n')) {
-        if (line.length < 3) continue;
-
-        var fileName = line.substring(3);
-
-        if (fileName.contains(' -> ')) {
-          fileName = fileName.split(' -> ').last;
-        }
-
-        if (fileName.startsWith('"') && fileName.endsWith('"')) {
-          fileName = fileName.substring(1, fileName.length - 1);
-        }
-
-        // Porcelain paths are relative to git root (workingDir)
-        final absPath = p.normalize(p.join(workingDir.path, fileName));
-
-        if (isAllowedPath(allowedPaths, absPath)) {
-          absFilesToAdd.add(absPath);
-        } else {
-          deniedFiles.add(p.relative(absPath, from: projectDir.path));
-        }
-      }
-
-      if (absFilesToAdd.isEmpty) {
-        final msg = deniedFiles.isNotEmpty
-            ? 'No files to stage. The following files are outside allowed paths:\n  ${deniedFiles.join('\n  ')}'
-            : 'Nothing to stage';
-        return textResult(msg);
-      }
-
-      final result = await runGit(workingDir, [
-        'add',
-        '--verbose',
-        ...absFilesToAdd,
-      ]);
-
-      if (result.exitCode != 0) {
-        return textResult('Error staging files: ${result.stderr}');
-      }
-
-      final output = StringBuffer();
-      final verboseOutput = (result.stderr as String).trim();
-      if (verboseOutput.isNotEmpty) {
-        output.writeln(verboseOutput);
-      }
-      output.writeln('Staged ${absFilesToAdd.length} file(s)');
-
-      if (deniedFiles.isNotEmpty) {
-        output.writeln('');
-        output.writeln('Skipped (outside allowed paths):');
-        for (final f in deniedFiles) {
-          output.writeln('  - $f');
-        }
-      }
-
-      return textResult(output.toString().trim());
-    }
-
-    if (files == null || files.isEmpty) {
-      return validationError(
-        'files',
-        'files is required. Use ["."] to stage all allowed files, or set all=true.',
-      );
-    }
-
-    final absFilesToAdd = <String>[];
-    final deniedFiles = <String>[];
-
-    for (final file in files) {
-      if (file == '.') {
-        return add(null, all: true);
-      }
-
-      // Resolve relative paths against projectDir (not workingDir/git root)
-      final absPath = p.isAbsolute(file)
-          ? p.normalize(file)
-          : p.normalize(p.join(projectDir.path, file));
-
-      if (isAllowedPath(allowedPaths, absPath)) {
-        absFilesToAdd.add(absPath);
-      } else {
-        deniedFiles.add(file);
-      }
-    }
-
-    if (absFilesToAdd.isEmpty) {
-      return validationError(
-        'files',
-        'None of the specified files are within allowed paths.\n'
-            'Denied: ${deniedFiles.join(", ")}\n\n'
-            'Allowed paths:\n  ${allowedPaths.join('\n  ')}',
-      );
-    }
-
-    // Pass absolute paths to git so CWD doesn't affect resolution
-    final result = await runGit(workingDir, [
-      'add',
-      '--verbose',
-      ...absFilesToAdd,
-    ]);
-
-    if (result.exitCode != 0) {
-      return textResult('Error staging files: ${result.stderr}');
-    }
-
-    final output = StringBuffer();
-    final verboseOutput = (result.stderr as String).trim();
-    if (verboseOutput.isNotEmpty) {
-      output.writeln(verboseOutput);
-    }
-    output.writeln(
-      'Staged files: ${absFilesToAdd.map((f) => p.relative(f, from: projectDir.path)).join(", ")}',
-    );
-
-    if (deniedFiles.isNotEmpty) {
-      output.writeln('');
-      output.writeln(
-        'Skipped (outside allowed paths): ${deniedFiles.join(", ")}',
-      );
-    }
-
-    return textResult(output.toString().trim());
-  }
-
   /// Create a tag.
   Future<CallToolResult> tagCreate(
     String? tag,
@@ -482,13 +342,4 @@ class GitOperations {
 
     return textResult(output.toString());
   }
-}
-
-/// Extract files argument from args map.
-List<String>? getFilesArg(Map<String, dynamic>? args) {
-  final files = args?['files'];
-  if (files is List) {
-    return files.cast<String>();
-  }
-  return null;
 }
