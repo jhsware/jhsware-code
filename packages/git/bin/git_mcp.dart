@@ -135,110 +135,156 @@ Future<CallToolResult> _handleGit(
     );
   }
 
-  final workingDir = Directory(gitRoot ?? projectDir);
-  final projectDirectory = Directory(projectDir);
-
   // Resolve allowed paths from ProjectConfigService
-  final allowedPaths = ProjectConfigService.getAllowedPaths(projectDir, 'git');
+  var allowedPaths = ProjectConfigService.getAllowedPaths(projectDir, 'git');
+  var workingDir = Directory(gitRoot ?? projectDir);
+  var projectDirectory = Directory(projectDir);
+
+  // worktree=<branch>: run the operation inside that worktree, with the
+  // registered project's allowed paths remapped into it.
+  WorktreeTarget? target;
+  final worktree = args['worktree'];
+  if (worktree != null) {
+    if (worktree is! String || worktree.trim().isEmpty) {
+      return validationError(
+        'worktree',
+        'worktree must be the branch name of a worktree. Use worktree-list '
+            'or worktree-create.',
+      );
+    }
+    final resolved = await resolveWorktreeTarget(
+      gitRoot: gitRoot!,
+      projectDir: projectDir,
+      allowedPaths: allowedPaths,
+      branch: worktree,
+    );
+    if (resolved.error case final error?) {
+      return validationError('worktree', error);
+    }
+    target = resolved.target!;
+    workingDir = target.workingDir;
+    projectDirectory = target.projectDir;
+    allowedPaths = target.allowedPaths;
+  }
 
   // Create operation handlers for this project
-  final gitOps = GitOperations(
-    workingDir: workingDir,
-    projectDir: projectDirectory,
-    allowedPaths: allowedPaths,
-  );
-  final stagingOps = StagingOperations(
-    workingDir: workingDir,
-    projectDir: projectDirectory,
-    allowedPaths: allowedPaths,
-  );
-  final commitOps = CommitOperations(
-    workingDir: workingDir,
-    signingInfo: signingInfo,
-  );
-  final worktreeOps = WorktreeOperations(
-    workingDir: workingDir,
-    projectDir: projectDirectory,
-    allowedPaths: allowedPaths,
+  final ops = (
+    git: GitOperations(
+      workingDir: workingDir,
+      projectDir: projectDirectory,
+      allowedPaths: allowedPaths,
+    ),
+    staging: StagingOperations(
+      workingDir: workingDir,
+      projectDir: projectDirectory,
+      allowedPaths: allowedPaths,
+    ),
+    commit: CommitOperations(workingDir: workingDir, signingInfo: signingInfo),
+    worktree: WorktreeOperations(
+      workingDir: workingDir,
+      projectDir: projectDirectory,
+      allowedPaths: allowedPaths,
+    ),
   );
 
+  CallToolResult result;
   try {
-    switch (operation) {
-      case 'status':
-        return gitOps.status();
-      case 'branch-create':
-        return gitOps.branchCreate(
-          args['branch'] as String?,
-          args['from'] as String?,
-        );
-      case 'branch-list':
-        return gitOps.branchList();
-      case 'branch-switch':
-        return gitOps.branchSwitch(args['branch'] as String?);
-      case 'merge':
-        return gitOps.merge(args['branch'] as String?);
-      case 'add':
-        return stagingOps.add(
-          getFilesArg(args),
-          all: args['all'] as bool? ?? false,
-        );
-      case 'unstage':
-        return stagingOps.unstage(
-          getFilesArg(args),
-          all: args['all'] as bool? ?? false,
-        );
-      case 'commit':
-        return commitOps.commit(
-          args['message'] as String?,
-          sign: args['sign'] as String? ?? 'auto',
-        );
-      case 'stash':
-        return commitOps.stash(
-          args['message'] as String?,
-          includeUntracked: args['include_untracked'] as bool? ?? false,
-        );
-      case 'stash-list':
-        return commitOps.stashList();
-      case 'stash-apply':
-        return commitOps.stashApply(
-          (args['stash_index'] as num?)?.toInt() ?? 0,
-          pop: false,
-        );
-      case 'stash-pop':
-        return commitOps.stashApply(
-          (args['stash_index'] as num?)?.toInt() ?? 0,
-          pop: true,
-        );
-      case 'tag-create':
-        return gitOps.tagCreate(
-          args['tag'] as String?,
-          args['message'] as String?,
-          args['annotated'] as bool? ?? false,
-        );
-      case 'tag-list':
-        return gitOps.tagList();
-      case 'remote-list':
-        return gitOps.remoteList();
-      // Awaited so git failures (StateError) reach the catch below.
-      case 'worktree-list':
-        return await worktreeOps.worktreeList();
-      case 'worktree-create':
-        return await worktreeOps.worktreeCreate(
-          args['branch'] as String?,
-          args['from'] as String?,
-        );
-      case 'log':
-        return gitOps.log((args['max_count'] as num?)?.toInt() ?? 10);
-      case 'diff':
-        return gitOps.diff(target: args['target'] as String?);
-      case 'signing-status':
-        return signingStatus(workingDir, signingInfo);
-      default:
-        return validationError('operation', 'Unknown operation: $operation');
-    }
+    // Awaited so git failures (e.g. StateError) reach the catch below.
+    result = await _dispatch(operation, args, ops, workingDir, signingInfo);
   } catch (e, stackTrace) {
-    return errorResult('git:$operation', e, stackTrace, {
+    result = errorResult('git:$operation', e, stackTrace, {
       'operation': operation,
+      if (target != null) 'worktree': target.branch,
     });
+  }
+  return target == null
+      ? result
+      : prefixResult(result, worktreeResultLine(target));
+}
+
+Future<CallToolResult> _dispatch(
+  String operation,
+  Map<String, dynamic> args,
+  ({
+    GitOperations git,
+    StagingOperations staging,
+    CommitOperations commit,
+    WorktreeOperations worktree,
+  })
+  ops,
+  Directory workingDir,
+  SigningInfo signingInfo,
+) async {
+  switch (operation) {
+    case 'status':
+      return ops.git.status();
+    case 'branch-create':
+      return ops.git.branchCreate(
+        args['branch'] as String?,
+        args['from'] as String?,
+      );
+    case 'branch-list':
+      return ops.git.branchList();
+    case 'branch-switch':
+      return ops.git.branchSwitch(args['branch'] as String?);
+    case 'merge':
+      return ops.git.merge(args['branch'] as String?);
+    case 'add':
+      return ops.staging.add(
+        getFilesArg(args),
+        all: args['all'] as bool? ?? false,
+      );
+    case 'unstage':
+      return ops.staging.unstage(
+        getFilesArg(args),
+        all: args['all'] as bool? ?? false,
+      );
+    case 'commit':
+      return ops.commit.commit(
+        args['message'] as String?,
+        sign: args['sign'] as String? ?? 'auto',
+      );
+    case 'stash':
+      return ops.commit.stash(
+        args['message'] as String?,
+        includeUntracked: args['include_untracked'] as bool? ?? false,
+      );
+    case 'stash-list':
+      return ops.commit.stashList();
+    case 'stash-apply':
+      return ops.commit.stashApply(
+        (args['stash_index'] as num?)?.toInt() ?? 0,
+        pop: false,
+      );
+    case 'stash-pop':
+      return ops.commit.stashApply(
+        (args['stash_index'] as num?)?.toInt() ?? 0,
+        pop: true,
+      );
+    case 'tag-create':
+      return ops.git.tagCreate(
+        args['tag'] as String?,
+        args['message'] as String?,
+        args['annotated'] as bool? ?? false,
+      );
+    case 'tag-list':
+      return ops.git.tagList();
+    case 'remote-list':
+      return ops.git.remoteList();
+    case 'worktree-list':
+      return ops.worktree.worktreeList();
+    case 'worktree-create':
+      return ops.worktree.worktreeCreate(
+        args['branch'] as String?,
+        args['from'] as String?,
+      );
+    case 'log':
+      return ops.git.log((args['max_count'] as num?)?.toInt() ?? 10);
+    case 'diff':
+      return ops.git.diff(target: args['target'] as String?);
+    case 'signing-status':
+      return signingStatus(workingDir, signingInfo);
+    default:
+      return validationError('operation', 'Unknown operation: $operation');
   }
 }

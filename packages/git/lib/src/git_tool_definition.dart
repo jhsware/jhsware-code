@@ -29,7 +29,9 @@ Operations:
 - worktree-create: Create (or reuse) a worktree for a branch at <repo>/.worktrees/<branch-slug> (new branch from 'from', default HEAD)
 - log: Show commit history
 - diff: Show changes (optionally compare branches/commits with target parameter)
-- signing-status: Check SSH/GPG signing configuration and status''';
+- signing-status: Check SSH/GPG signing configuration and status
+
+Worktrees: pass worktree=<branch> to status, add, unstage, commit, diff or log to run them inside the worktree for that branch (only when project_dir is the main checkout).''';
 
 /// Input schema of the `git` tool.
 final gitToolInputSchema = ToolInputSchema(
@@ -87,6 +89,10 @@ final gitToolInputSchema = ToolInputSchema(
       description:
           'Target for diff comparison (for diff). Supports branch name (e.g. "main"), commit range (e.g. "main..feature"), or commit hash. When omitted, shows staged and unstaged changes.',
     ),
+    'worktree': JsonSchema.string(
+      description:
+          'Branch of a worktree created with worktree-create. Runs the operation inside that worktree (for status, add, unstage, commit, diff, log). Only when project_dir is the main checkout. Responses start with [worktree <branch>: .worktrees/<slug>].',
+    ),
   },
   required: ['project_dir'],
 );
@@ -117,16 +123,26 @@ const gitValidOperations = [
 
 const _commonGitArgs = {'project_dir', 'operation'};
 
+/// Operations that accept the `worktree` argument (run inside a worktree).
+const gitWorktreeTargetOperations = {
+  'status',
+  'add',
+  'unstage',
+  'commit',
+  'diff',
+  'log',
+};
+
 /// Recognized argument keys per operation, enforced via checkUnknownArgs.
 final gitAllowedArgsByOperation = <String, Set<String>>{
-  'status': _commonGitArgs,
+  'status': {..._commonGitArgs, 'worktree'},
   'branch-create': {..._commonGitArgs, 'branch', 'from'},
   'branch-list': _commonGitArgs,
   'branch-switch': {..._commonGitArgs, 'branch'},
   'merge': {..._commonGitArgs, 'branch'},
-  'add': {..._commonGitArgs, 'files', 'all'},
-  'unstage': {..._commonGitArgs, 'files', 'all'},
-  'commit': {..._commonGitArgs, 'message', 'sign'},
+  'add': {..._commonGitArgs, 'files', 'all', 'worktree'},
+  'unstage': {..._commonGitArgs, 'files', 'all', 'worktree'},
+  'commit': {..._commonGitArgs, 'message', 'sign', 'worktree'},
   'stash': {..._commonGitArgs, 'message', 'include_untracked'},
   'stash-list': _commonGitArgs,
   'stash-apply': {..._commonGitArgs, 'stash_index'},
@@ -136,7 +152,7 @@ final gitAllowedArgsByOperation = <String, Set<String>>{
   'remote-list': _commonGitArgs,
   'worktree-list': _commonGitArgs,
   'worktree-create': {..._commonGitArgs, 'branch', 'from'},
-  'log': {..._commonGitArgs, 'max_count'},
-  'diff': {..._commonGitArgs, 'target'},
+  'log': {..._commonGitArgs, 'max_count', 'worktree'},
+  'diff': {..._commonGitArgs, 'target', 'worktree'},
   'signing-status': _commonGitArgs,
 };
