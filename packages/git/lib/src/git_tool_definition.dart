@@ -25,6 +25,8 @@ Operations:
 - tag-create: Create a new tag
 - tag-list: List all tags
 - remote-list: List remotes with their fetch/push URLs
+- worktree-list: List worktrees with branch, HEAD and main/locked/prunable/dirty flags
+- worktree-create: Create (or reuse) a worktree for a branch at <repo>/.worktrees/<branch-slug> (new branch from 'from', default HEAD)
 - log: Show commit history
 - diff: Show changes (optionally compare branches/commits with target parameter)
 - signing-status: Check SSH/GPG signing configuration and status''';
@@ -41,11 +43,12 @@ final gitToolInputSchema = ToolInputSchema(
       enumValues: gitValidOperations,
     ),
     'branch': JsonSchema.string(
-      description: 'Branch name (for branch-create, branch-switch, merge)',
+      description:
+          'Branch name (for branch-create, branch-switch, merge, worktree-create)',
     ),
     'from': JsonSchema.string(
       description:
-          'Starting point for new branch (for branch-create). Default: current HEAD',
+          'Starting point for new branch (for branch-create, worktree-create). Default: current HEAD',
     ),
     'files': JsonSchema.array(
       items: JsonSchema.string(),
@@ -105,6 +108,8 @@ const gitValidOperations = [
   'tag-create',
   'tag-list',
   'remote-list',
+  'worktree-list',
+  'worktree-create',
   'log',
   'diff',
   'signing-status',
@@ -129,6 +134,8 @@ final gitAllowedArgsByOperation = <String, Set<String>>{
   'tag-create': {..._commonGitArgs, 'tag', 'message', 'annotated'},
   'tag-list': _commonGitArgs,
   'remote-list': _commonGitArgs,
+  'worktree-list': _commonGitArgs,
+  'worktree-create': {..._commonGitArgs, 'branch', 'from'},
   'log': {..._commonGitArgs, 'max_count'},
   'diff': {..._commonGitArgs, 'target'},
   'signing-status': _commonGitArgs,

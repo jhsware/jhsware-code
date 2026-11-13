@@ -156,6 +156,11 @@ Future<CallToolResult> _handleGit(
     workingDir: workingDir,
     signingInfo: signingInfo,
   );
+  final worktreeOps = WorktreeOperations(
+    workingDir: workingDir,
+    projectDir: projectDirectory,
+    allowedPaths: allowedPaths,
+  );
 
   try {
     switch (operation) {
@@ -214,6 +219,14 @@ Future<CallToolResult> _handleGit(
         return gitOps.tagList();
       case 'remote-list':
         return gitOps.remoteList();
+      // Awaited so git failures (StateError) reach the catch below.
+      case 'worktree-list':
+        return await worktreeOps.worktreeList();
+      case 'worktree-create':
+        return await worktreeOps.worktreeCreate(
+          args['branch'] as String?,
+          args['from'] as String?,
+        );
       case 'log':
         return gitOps.log((args['max_count'] as num?)?.toInt() ?? 10);
       case 'diff':
