@@ -20,22 +20,34 @@ class FileReadOperations {
     allowedPaths,
   );
 
+  /// Resolve [path] for reading and check it against the allowed paths.
+  ///
+  /// Returns the resolved path and an error message, which is null when
+  /// the path may be read. Worktree paths (`.worktrees/<slug>/<rest>`) are
+  /// checked against the matching path in the main checkout.
+  (ResolvedToolPath, String?) _resolve(String path) {
+    final resolved = resolveToolPath(
+      projectDir: workingDir.path,
+      relPath: path,
+      access: WorktreeAccess.read,
+    );
+    if (resolved.error != null) {
+      return (resolved, resolved.errorMessage(_allowedPathsHint));
+    }
+    if (!isAllowedPath(allowedPaths, resolved.permissionPath)) {
+      return (resolved, 'Not allowed for: $path. $_allowedPathsHint');
+    }
+    return (resolved, null);
+  }
+
   /// List content recursively.
   Future<CallToolResult> listContent(String path) async {
-    final pathError = validateRelativePath(path);
-    if (pathError != null && path != '.') {
-      return validationError('path', '$pathError. $_allowedPathsHint');
+    final (resolved, pathError) = _resolve(path);
+    if (pathError != null) {
+      return validationError('path', pathError);
     }
 
-    final dirPath = getAbsolutePath(workingDir, path);
-    if (!isAllowedPath(allowedPaths, dirPath)) {
-      return validationError(
-        'path',
-        'Not allowed for: $path. $_allowedPathsHint',
-      );
-    }
-
-    final directory = Directory(dirPath);
+    final directory = Directory(resolved.absolutePath);
     if (!await directory.exists()) {
       return notFoundError('Directory', path);
     }
@@ -48,16 +60,18 @@ class FileReadOperations {
       allContents.clear();
 
       final futures = currentBatch.map((item) async {
-        final relPath = item.path.substring(workingDir.path.length + 1);
+        final relPath = resolved.relativeToBase(item.path);
 
-        // Omit hidden files
+        // Omit hidden files, and do not descend into hidden directories
+        // (such as .worktrees).
         if (isHiddenPath(relPath)) return '';
 
         final stat = await item.stat();
         if (stat.type == FileSystemEntityType.directory) {
           allContents.addAll(await Directory(item.path).list().toList());
         }
-        return '$relPath -- size: ${stat.size}; type: ${stat.type}';
+        return '${resolved.displayPath(relPath)} -- size: ${stat.size}; '
+            'type: ${stat.type}';
       });
       output.addAll(await Future.wait(futures));
     }
@@ -78,20 +92,12 @@ class FileReadOperations {
     int? startLine,
     int? endLine,
   }) async {
-    final pathError = validateRelativePath(path);
+    final (resolved, pathError) = _resolve(path);
     if (pathError != null) {
-      return validationError('path', '$pathError. $_allowedPathsHint');
+      return validationError('path', pathError);
     }
 
-    final filePath = getAbsolutePath(workingDir, path);
-    if (!isAllowedPath(allowedPaths, filePath)) {
-      return validationError(
-        'path',
-        'Not allowed for: $path. $_allowedPathsHint',
-      );
-    }
-
-    final file = File(filePath);
+    final file = File(resolved.absolutePath);
     if (!await file.exists()) {
       return notFoundError('File', path);
     }
@@ -147,19 +153,13 @@ class FileReadOperations {
 
     for (final path in paths) {
       final trimmedPath = path.trim();
-      final pathError = validateRelativePath(trimmedPath);
+      final (resolved, pathError) = _resolve(trimmedPath);
       if (pathError != null) {
-        output.add('$trimmedPath: Error: $pathError. $_allowedPathsHint');
+        output.add('$trimmedPath: Error: $pathError');
         continue;
       }
 
-      final filePath = getAbsolutePath(workingDir, trimmedPath);
-      if (!isAllowedPath(allowedPaths, filePath)) {
-        output.add('$trimmedPath: Error: Not allowed. $_allowedPathsHint');
-        continue;
-      }
-
-      final file = File(filePath);
+      final file = File(resolved.absolutePath);
       if (!await file.exists()) {
         output.add('$trimmedPath: Error: File not found');
         continue;
@@ -184,20 +184,12 @@ class FileReadOperations {
       return error;
     }
 
-    final pathError = validateRelativePath(path);
-    if (pathError != null && path != '.') {
-      return validationError('path', '$pathError. $_allowedPathsHint');
+    final (resolved, pathError) = _resolve(path);
+    if (pathError != null) {
+      return validationError('path', pathError);
     }
 
-    final dirPath = getAbsolutePath(workingDir, path);
-    if (!isAllowedPath(allowedPaths, dirPath)) {
-      return validationError(
-        'path',
-        'Not allowed for: $path. $_allowedPathsHint',
-      );
-    }
-
-    final directory = Directory(dirPath);
+    final directory = Directory(resolved.absolutePath);
     if (!await directory.exists()) {
       return notFoundError('Directory', path);
     }
@@ -213,18 +205,18 @@ class FileReadOperations {
     // Try grep first, fall back to Dart
     try {
       return await _searchWithGrep(
-        dirPath,
+        resolved,
         pattern,
         filePattern,
         caseSensitive,
       );
     } catch (e) {
-      return await _searchWithDart(dirPath, regex, filePattern);
+      return await _searchWithDart(resolved, regex, filePattern);
     }
   }
 
   Future<CallToolResult> _searchWithGrep(
-    String dirPath,
+    ResolvedToolPath resolved,
     String pattern,
     String? filePattern,
     bool caseSensitive,
@@ -234,9 +226,11 @@ class FileReadOperations {
       '-n',
       '-E',
       '--include=${filePattern ?? '*'}',
+      // Results under .worktrees are hidden anyway; do not walk them.
+      if (!resolved.isWorktreePath) '--exclude-dir=$worktreesDirName',
       if (!caseSensitive) '-i',
       pattern,
-      dirPath,
+      resolved.absolutePath,
     ];
 
     final result = await Process.run('grep', args);
@@ -270,15 +264,11 @@ class FileReadOperations {
       final lineNum = int.tryParse(lineNumStr);
       if (lineNum == null) continue;
 
-      String relPath = filePath;
-      if (filePath.startsWith(workingDir.path)) {
-        relPath = filePath.substring(workingDir.path.length + 1);
-      }
-
+      final relPath = resolved.relativeToBase(filePath);
       if (isHiddenPath(relPath)) continue;
 
       matches.add({
-        'file': relPath,
+        'file': resolved.displayPath(relPath),
         'line': lineNum,
         'content': content.trim(),
       });
@@ -288,47 +278,48 @@ class FileReadOperations {
   }
 
   Future<CallToolResult> _searchWithDart(
-    String dirPath,
+    ResolvedToolPath resolved,
     RegExp regex,
     String? filePattern,
   ) async {
     final fileRegex = filePattern != null ? globToRegex(filePattern) : null;
     final matches = <Map<String, dynamic>>[];
-    final directory = Directory(dirPath);
 
-    await for (final entity in directory.list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entity is! File) continue;
+    // Walk by hand so hidden directories (such as .worktrees) are skipped
+    // rather than walked and filtered afterwards.
+    final pending = <Directory>[Directory(resolved.absolutePath)];
+    while (pending.isNotEmpty) {
+      final dir = pending.removeAt(0);
+      await for (final entity in dir.list(followLinks: false)) {
+        final relPath = resolved.relativeToBase(entity.path);
+        if (isHiddenPath(relPath)) continue;
 
-      final filePath = entity.path;
-      final fileName = filePath.split('/').last;
-
-      final relPath = filePath.startsWith(workingDir.path)
-          ? filePath.substring(workingDir.path.length + 1)
-          : filePath;
-
-      if (isHiddenPath(relPath)) continue;
-
-      if (fileRegex != null && !fileRegex.hasMatch(fileName)) continue;
-
-      try {
-        final content = await entity.readAsString();
-        final lines = content.split('\n');
-
-        for (var i = 0; i < lines.length; i++) {
-          if (regex.hasMatch(lines[i])) {
-            matches.add({
-              'file': relPath,
-              'line': i + 1,
-              'content': lines[i].trim(),
-            });
-          }
+        if (entity is Directory) {
+          pending.add(entity);
+          continue;
         }
-      } catch (e) {
-        // Skip binary files
-        continue;
+        if (entity is! File) continue;
+
+        final fileName = entity.path.split('/').last;
+        if (fileRegex != null && !fileRegex.hasMatch(fileName)) continue;
+
+        try {
+          final content = await entity.readAsString();
+          final lines = content.split('\n');
+
+          for (var i = 0; i < lines.length; i++) {
+            if (regex.hasMatch(lines[i])) {
+              matches.add({
+                'file': resolved.displayPath(relPath),
+                'line': i + 1,
+                'content': lines[i].trim(),
+              });
+            }
+          }
+        } catch (e) {
+          // Skip binary files
+          continue;
+        }
       }
     }
 
