@@ -16,6 +16,7 @@ Operations:
 - branch-switch: Switch to a branch
 - merge: Merge a branch into current branch
 - add: Stage files for commit (supports untracked files, use all=true for all changes)
+- unstage: Unstage files, keeping working tree changes (use all=true for all staged files)
 - commit: Commit staged changes (supports SSH and GPG signing)
 - stash: Stash current changes (use include_untracked=true for new files)
 - stash-list: List all stashes
@@ -49,11 +50,11 @@ final gitToolInputSchema = ToolInputSchema(
     'files': JsonSchema.array(
       items: JsonSchema.string(),
       description:
-          'Files to stage (for add). Use ["."] for all files including untracked.',
+          'Files to stage or unstage (for add, unstage). Use ["."] for all files.',
     ),
     'all': JsonSchema.boolean(
       description:
-          'Stage all changes including untracked files (for add). Default: false',
+          'For add: stage all changes including untracked files. For unstage: unstage all staged files. Default: false',
     ),
     'message': JsonSchema.string(
       description: 'Commit or stash message (for commit, stash, tag-create)',
@@ -95,6 +96,7 @@ const gitValidOperations = [
   'branch-switch',
   'merge',
   'add',
+  'unstage',
   'commit',
   'stash',
   'stash-list',
@@ -118,6 +120,7 @@ final gitAllowedArgsByOperation = <String, Set<String>>{
   'branch-switch': {..._commonGitArgs, 'branch'},
   'merge': {..._commonGitArgs, 'branch'},
   'add': {..._commonGitArgs, 'files', 'all'},
+  'unstage': {..._commonGitArgs, 'files', 'all'},
   'commit': {..._commonGitArgs, 'message', 'sign'},
   'stash': {..._commonGitArgs, 'message', 'include_untracked'},
   'stash-list': _commonGitArgs,

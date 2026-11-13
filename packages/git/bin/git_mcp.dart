@@ -177,6 +177,11 @@ Future<CallToolResult> _handleGit(
           getFilesArg(args),
           all: args['all'] as bool? ?? false,
         );
+      case 'unstage':
+        return stagingOps.unstage(
+          getFilesArg(args),
+          all: args['all'] as bool? ?? false,
+        );
       case 'commit':
         return commitOps.commit(
           args['message'] as String?,

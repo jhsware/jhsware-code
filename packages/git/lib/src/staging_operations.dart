@@ -184,6 +184,136 @@ class StagingOperations {
 
     return textResult(output.toString().trim());
   }
+
+  /// Unstage files, keeping working tree changes.
+  ///
+  /// Only the index is changed: `git restore --staged` when HEAD exists,
+  /// `git rm --cached` in a repository without commits. Working tree
+  /// content is never touched. `files: ["."]` is the same as `all: true`.
+  Future<CallToolResult> unstage(
+    List<String>? files, {
+    bool all = false,
+  }) async {
+    final unstageAll = all || (files?.contains('.') ?? false);
+    if (!unstageAll && (files == null || files.isEmpty)) {
+      return validationError(
+        'files',
+        'files is required. Use ["."] to unstage all allowed files, or set all=true.',
+      );
+    }
+
+    final hasHead = await _hasHead();
+
+    if (unstageAll) {
+      // Without HEAD every index entry is newly added, so list the index.
+      final listResult = await runGit(
+        workingDir,
+        hasHead
+            ? ['diff', '--cached', '--name-only', '--no-renames', '-z']
+            : ['ls-files', '-z', '--cached'],
+      );
+      if (listResult.exitCode != 0) {
+        return textResult('Error listing staged files: ${listResult.stderr}');
+      }
+
+      final staged = (listResult.stdout as String)
+          .split('\x00')
+          .where((f) => f.isNotEmpty)
+          .toSet();
+      final absFilesToUnstage = <String>[];
+      final deniedFiles = <String>[];
+
+      for (final fileName in staged) {
+        // Paths are relative to the git root (workingDir)
+        final absPath = p.normalize(p.join(workingDir.path, fileName));
+        if (isAllowedPath(allowedPaths, absPath)) {
+          absFilesToUnstage.add(absPath);
+        } else {
+          deniedFiles.add(p.relative(absPath, from: projectDir.path));
+        }
+      }
+
+      if (absFilesToUnstage.isEmpty) {
+        final msg = deniedFiles.isNotEmpty
+            ? 'No files to unstage. The following files are outside allowed paths:\n  ${deniedFiles.join('\n  ')}'
+            : 'Nothing to unstage';
+        return textResult(msg);
+      }
+
+      if (await _unstagePaths(absFilesToUnstage, hasHead) case final error?) {
+        return error;
+      }
+
+      final output = StringBuffer()
+        ..writeln('Unstaged files: ${_relativeToProject(absFilesToUnstage)}');
+      if (deniedFiles.isNotEmpty) {
+        output.writeln('');
+        output.writeln('Skipped (outside allowed paths):');
+        for (final f in deniedFiles) {
+          output.writeln('  - $f');
+        }
+      }
+      return textResult(output.toString().trim());
+    }
+
+    final (allowed: absFilesToUnstage, denied: deniedFiles) =
+        resolveAllowedFiles(files!, projectDir, allowedPaths);
+
+    if (absFilesToUnstage.isEmpty) {
+      return validationError(
+        'files',
+        'None of the specified files are within allowed paths.\n'
+            'Denied: ${deniedFiles.join(", ")}\n\n'
+            'Allowed paths:\n  ${allowedPaths.join('\n  ')}',
+      );
+    }
+
+    if (await _unstagePaths(absFilesToUnstage, hasHead) case final error?) {
+      return error;
+    }
+
+    final output = StringBuffer()
+      ..writeln('Unstaged files: ${_relativeToProject(absFilesToUnstage)}');
+    if (deniedFiles.isNotEmpty) {
+      output.writeln('');
+      output.writeln(
+        'Skipped (outside allowed paths): ${deniedFiles.join(", ")}',
+      );
+    }
+    return textResult(output.toString().trim());
+  }
+
+  /// Whether the repository has at least one commit (HEAD resolves).
+  Future<bool> _hasHead() async {
+    final result = await runGit(workingDir, [
+      'rev-parse',
+      '--verify',
+      '-q',
+      'HEAD',
+    ]);
+    return result.exitCode == 0;
+  }
+
+  /// Remove [absPaths] from the index only. Returns an error result on
+  /// failure, otherwise null.
+  Future<CallToolResult?> _unstagePaths(
+    List<String> absPaths,
+    bool hasHead,
+  ) async {
+    final result = await runGit(
+      workingDir,
+      hasHead
+          ? ['restore', '--staged', '--', ...absPaths]
+          : ['rm', '--cached', '-r', '--quiet', '--', ...absPaths],
+    );
+    if (result.exitCode != 0) {
+      return textResult('Error unstaging files: ${result.stderr}');
+    }
+    return null;
+  }
+
+  String _relativeToProject(List<String> absPaths) =>
+      absPaths.map((f) => p.relative(f, from: projectDir.path)).join(', ');
 }
 
 /// Extract files argument from args map.
