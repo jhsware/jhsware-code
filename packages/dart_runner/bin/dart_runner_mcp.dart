@@ -98,6 +98,9 @@ Operations:
 For long-running operations (analyze, test, run), a session_id is returned.
 Use get_output with the session_id to poll for output.
 
+In a fresh git worktree, run pub-get first: analyze, test, run and pub-run are
+refused until the worktree has its own package config.
+
 Use 'working_dir' (optional) to run commands from a sub-directory of project_dir —
 useful for monorepo packages (e.g. working_dir='packages/foo' for code generation).''',
 
@@ -195,6 +198,10 @@ const _validOperations = [
   'cancel',
 ];
 
+/// Operations that read the package config. Refused in a git worktree that
+/// has none of its own (see missingWorktreePackageConfig).
+const _guardedOperations = {'analyze', 'test', 'run', 'pub-run'};
+
 Future<CallToolResult> _handleDartRunner(
   Map<String, dynamic> args,
   RequestHandlerExtra extra,
@@ -235,6 +242,14 @@ Future<CallToolResult> _handleDartRunner(
     return validationError('working_dir', resolved.error!);
   }
   final workingDir = resolved.directory!;
+
+  // A fresh git worktree has no package config of its own. Refuse rather
+  // than let Dart resolve packages through the main checkout.
+  if (_guardedOperations.contains(operation)) {
+    if (missingWorktreePackageConfig(workingDir) case final message?) {
+      return validationError('project_dir', message);
+    }
+  }
 
   try {
     switch (operation) {
