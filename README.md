@@ -77,11 +77,12 @@ Workflow:
 
 1. **Create**: `worktree-list` first. Reuse the worktree if one exists for the branch. Otherwise run `worktree-create branch=<branch>` (optionally `from=<ref>` for a new branch). Calling it again for the same branch returns the existing worktree.
 2. **Edit**: use the filesystem tool with `.worktrees/<slug>/<path>`, where `<path>` is the same project-relative path as in the main checkout (see the Filesystem MCP section).
-3. **Commit**: `add` and `commit` with `worktree=<branch>`.
-4. **Merge**: `worktree-merge branch=<branch>`.
+3. **Test**: `dart-runner` / `flutter-runner` with `working_dir=.worktrees/<slug>` (or `.worktrees/<slug>/<sub-dir>`) and `project_dir` on the main checkout. In a fresh worktree, run `pub-get` with that `working_dir` first.
+4. **Commit**: `add` and `commit` with `worktree=<branch>`.
+5. **Merge**: `worktree-merge branch=<branch>`.
    - *Phase A (sync, in the worktree)*: if the base has commits that the branch lacks, the base is merged into the branch inside the worktree. Conflicts stay in the worktree, and the call lists the conflicted files as `.worktrees/<slug>/<file>`. Resolve them with the filesystem tool, run `add` and `commit` with `worktree=<branch>`, and call `worktree-merge` again. Or call `worktree-merge branch=<branch> abort=true` to abort that sync merge.
    - *Phase B (land, in the main checkout)*: `git merge --no-ff <branch>`. After phase A the branch contains the base, so this cannot conflict. If it fails anyway, the merge in the main checkout is aborted.
-5. **Remove**: `worktree-remove branch=<branch>`, optionally with `delete_branch=true`. The worktree and branch are kept after a merge until you remove them.
+6. **Remove**: `worktree-remove branch=<branch>`, optionally with `delete_branch=true`. The worktree and branch are kept after a merge until you remove them.
 
 Guard rails:
 
@@ -92,7 +93,7 @@ Guard rails:
 - Config parity at create: the project's `jhsware_code.yaml` / `jhsware-code.yaml` is copied into the worktree's project folder and compared byte by byte. If they differ, or the copy fails, a newly created worktree is rolled back (fail closed). `.fvm` is linked from the original project. The copied config and the `.fvm` link are hidden through anchored entries in the shared `info/exclude`. Side effect: an untracked config file at the same path in the main checkout is hidden from `git status` too.
 - `worktree-create` never deletes an existing path. A path that exists but is not the worktree for that branch is reported, not replaced.
 
-Limitation: the `dart-runner` and `flutter-runner` `working_dir` argument rejects hidden segments, so a session registered on the main checkout cannot build, analyze or test inside `.worktrees/<slug>`. To do that, start a session with `--project-dir` set to the worktree's project path (`<repo>/.worktrees/<slug>[/<project>]`) and run `pub-get` there first. In such a session, paths are plain project-relative paths: the filesystem tool refuses `.worktrees/...` paths and the git tool refuses `worktree=`.
+Runners: call `dart-runner` / `flutter-runner` with `project_dir` on the main checkout and `working_dir=.worktrees/<slug>[/<sub-dir>]` (see the Flutter Runner MCP section). A session registered directly on a worktree path (`--project-dir=<repo>/.worktrees/<slug>[/<project>]`) also works. In such a session, paths are plain project-relative paths: the filesystem tool and the runners refuse `.worktrees/...` paths, and the git tool refuses `worktree=`.
 
 #### Monorepo support
 
@@ -150,7 +151,13 @@ Package `jhsware_code_flutter_runner`, tool `flutter-runner`. Run Flutter progra
 - `get_output` - Poll for process output
 - `list_sessions` - List active sessions
 - `cancel` - Cancel a running session
-Both runners refuse `working_dir` values with hidden segments, so they cannot target `.worktrees/<slug>` from a session on the main checkout. In a fresh worktree session, run `pub-get` first; until then the package-resolving operations are refused. See [Working in a git worktree](#working-in-a-git-worktree).
+
+Both runners can run inside a git worktree from a session on the main checkout (see [Working in a git worktree](#working-in-a-git-worktree)):
+
+- `working_dir=.worktrees/<slug>` (or `.worktrees/<slug>/<sub-dir>`) runs the command inside the worktree. `<sub-dir>` is the same project-relative path as in the main checkout. The path rules are the same as for the filesystem tool: only an existing worktree, no hidden segments or `..` after the slug, and refused when `project_dir` is itself a worktree. The runners never create or remove worktrees.
+- In a fresh worktree, run `pub-get` with the same `working_dir` first. Until then the package-resolving operations are refused.
+- Keep `project_dir` on the main checkout. When only the main checkout is registered, a worktree path passed as `project_dir` is refused with the equivalent `working_dir` call, because the command would otherwise run on the main checkout's files.
+- Toolchain selection (`shell.nix` / `flake.nix`, `.fvm`) uses the registered project dir. A branch that changes the toolchain pin still runs with the main checkout's toolchain.
 
 
 ### 7. Fetch MCP (`packages/fetch/bin/fetch_mcp.dart`)
