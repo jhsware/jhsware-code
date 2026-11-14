@@ -3,16 +3,27 @@ library;
 
 import 'dart:io';
 
-import 'package:path/path.dart';
+import 'package:path/path.dart' as p;
 
-import 'path_helpers.dart';
+import 'worktree_paths.dart';
 
 /// Resolve an optional [workingDir] relative to [projectDir].
 ///
 /// Returns [projectDir] itself when [workingDir] is null or empty.
-/// Rejects absolute paths, `..`, hidden segments (via [validateRelativePath]),
-/// paths that escape [projectDir] after normalization, non-existent paths,
-/// and paths that are not directories.
+///
+/// The path rules are the same as for the filesystem tool (see
+/// [resolveToolPath]):
+/// - A plain relative path resolves below [projectDir]. Absolute paths,
+///   `..` and hidden segments are rejected.
+/// - `.worktrees/<slug>` or `.worktrees/<slug>/<sub-dir>` runs inside the
+///   git worktree that the git tool created. [projectDir] must be in the
+///   main checkout. The path maps to
+///   `<repoRoot>/.worktrees/<slug>/<projectRel>/<sub-dir>`, where
+///   `<projectRel>` is [projectDir] relative to the repository root. Only
+///   an existing worktree is accepted, and nothing is created.
+///
+/// Also rejects paths that escape the project's folder after
+/// normalization, non-existent paths, and paths that are not directories.
 ///
 /// Returns a record with either a resolved [Directory] or an error message.
 ({Directory? directory, String? error}) resolveWorkingDir(
@@ -25,18 +36,25 @@ import 'path_helpers.dart';
 
   final trimmed = workingDir.trim();
 
-  // Reuse existing relative-path validation (absolute, hidden, ..)
-  final validationError = validateRelativePath(trimmed);
-  if (validationError != null) {
-    return (directory: null, error: 'working_dir: $validationError');
+  // Same path rules as the filesystem tool: plain relative paths, or
+  // `.worktrees/<slug>/<rest>` for an existing git worktree. `read` access:
+  // a runner never creates `.worktrees` or `.worktrees/<slug>`, and the
+  // worktree's project root (`.worktrees/<slug>`) is a valid working dir.
+  final resolved = resolveToolPath(
+    projectDir: projectDir.path,
+    relPath: trimmed,
+    access: WorktreeAccess.read,
+  );
+  if (resolved.error case final error?) {
+    return (directory: null, error: 'working_dir: $error');
   }
 
-  final projectAbs = normalize(projectDir.absolute.path);
-  final resolvedAbs = normalize('$projectAbs/$trimmed');
-
-  // Defence-in-depth: ensure resolved path is inside project dir
-  if (resolvedAbs != projectAbs &&
-      !resolvedAbs.startsWith('$projectAbs$separator')) {
+  // Defence-in-depth: stay inside the project dir, or inside the project's
+  // folder in the worktree (for sub-folder projects that folder is not
+  // below projectDir).
+  final base = resolved.baseDir;
+  final resolvedAbs = resolved.absolutePath;
+  if (!p.equals(resolvedAbs, base) && !p.isWithin(base, resolvedAbs)) {
     return (
       directory: null,
       error: 'working_dir must resolve inside project_dir',
