@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'path_helpers.dart';
+import 'project_dir_resolver.dart';
 import 'worktree_paths.dart';
 
 /// Resolve an optional [workingDir] relative to [projectDir].
@@ -71,4 +73,57 @@ import 'worktree_paths.dart';
   }
 
   return (directory: Directory(resolvedAbs), error: null);
+}
+
+/// Error message when the caller passed a worktree-side [requested]
+/// project_dir (`<root>/.worktrees/<slug>/...`) that was aliased to the
+/// repository-side registered [resolvedProjectDir] (see
+/// [resolveProjectDirAlias]). Running a command in [resolvedProjectDir]
+/// would use the main checkout's files, not the worktree's. The message
+/// gives the equivalent call: `project_dir=<resolvedProjectDir>` and
+/// `working_dir=.worktrees/<slug>[/<sub>][/<workingDir>]`.
+///
+/// Returns null when [requested] is repository-side, or when
+/// [resolvedProjectDir] is itself worktree-side (e.g. builder_server
+/// sessions, which register the worktree path).
+String? worktreeProjectDirMismatch({
+  required String requested,
+  required String resolvedProjectDir,
+  String? workingDir,
+}) {
+  final normalized = p.normalize(p.absolute(requested));
+  final canonical = stripWorktreeInfix(normalized);
+  if (canonical == null) return null;
+  if (stripWorktreeInfix(resolvedProjectDir) != null) return null;
+
+  // The slug is the segment that stripWorktreeInfix removes together with
+  // `.worktrees`.
+  final segments = p.split(normalized);
+  final slug = segments[segments.indexOf(worktreesDirName) + 1];
+
+  // Where the request sits inside the project. Rule 3 of
+  // resolveProjectDirAlias guarantees that [canonical] equals or is inside
+  // [resolvedProjectDir]; fall back to the project root otherwise.
+  var sub = p.relative(
+    canonical,
+    from: p.normalize(p.absolute(resolvedProjectDir)),
+  );
+  if (p.split(sub).first == '..') sub = '.';
+
+  // Keep a plain relative working_dir; drop anything that would be refused.
+  final extra = workingDir?.trim() ?? '';
+  final suggested = p.normalize(
+    p.joinAll([
+      worktreesDirName,
+      slug,
+      sub,
+      if (extra.isNotEmpty && validateRelativePath(extra) == null) extra,
+    ]),
+  );
+
+  return 'project_dir "$requested" is inside git worktree "$slug", but '
+      'this server is registered on the main checkout '
+      '"$resolvedProjectDir". The command would run on the main '
+      "checkout's files. Call again with "
+      'project_dir="$resolvedProjectDir" and working_dir="$suggested".';
 }

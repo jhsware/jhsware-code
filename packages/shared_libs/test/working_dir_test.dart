@@ -263,4 +263,73 @@ void main() {
       );
     });
   });
+
+  group('worktreeProjectDirMismatch', () {
+    String? mismatch(String requested, String resolved, {String? workingDir}) =>
+        worktreeProjectDirMismatch(
+          requested: requested,
+          resolvedProjectDir: resolved,
+          workingDir: workingDir,
+        );
+
+    test(
+      'worktree root aliased to the repo root names the equivalent call',
+      () {
+        final message = mismatch('/r/.worktrees/feat-x', '/r');
+        expect(message, contains('project_dir="/r"'));
+        expect(message, contains('working_dir=".worktrees/feat-x"'));
+        expect(message, contains('git worktree "feat-x"'));
+        expect(message, contains("main checkout's files"));
+      },
+    );
+
+    test('a sub-folder project maps to the worktree root', () {
+      expect(
+        mismatch('/r/.worktrees/feat-x/pkg', '/r/pkg'),
+        contains('working_dir=".worktrees/feat-x"'),
+      );
+    });
+
+    test('a folder inside the project becomes the sub-dir', () {
+      expect(
+        mismatch('/r/.worktrees/feat-x/packages/foo', '/r'),
+        contains('working_dir=".worktrees/feat-x/packages/foo"'),
+      );
+    });
+
+    test('a plain working_dir is appended', () {
+      expect(
+        mismatch('/r/.worktrees/feat-x', '/r', workingDir: 'lib'),
+        contains('working_dir=".worktrees/feat-x/lib"'),
+      );
+      expect(
+        mismatch('/r/.worktrees/feat-x/packages/foo', '/r', workingDir: 'lib'),
+        contains('working_dir=".worktrees/feat-x/packages/foo/lib"'),
+      );
+    });
+
+    test('a .worktrees, unsafe or blank working_dir is not appended', () {
+      for (final wd in ['.worktrees/feat-x', '../x', '/abs', '  ']) {
+        expect(
+          mismatch('/r/.worktrees/feat-x', '/r', workingDir: wd),
+          contains('working_dir=".worktrees/feat-x"'),
+          reason: wd,
+        );
+      }
+    });
+
+    test('a repository-side request is not a mismatch', () {
+      expect(mismatch('/r', '/r'), isNull);
+      expect(mismatch('/r/pkg', '/r'), isNull);
+    });
+
+    test('a server registered on the worktree is not a mismatch', () {
+      expect(mismatch('/r/.worktrees/feat-x', '/r/.worktrees/feat-x'), isNull);
+      expect(
+        mismatch('/r/.worktrees/feat-x/pkg', '/r/.worktrees/feat-x'),
+        isNull,
+      );
+      expect(mismatch('/r', '/r/.worktrees/feat-x'), isNull);
+    });
+  });
 }
