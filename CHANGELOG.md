@@ -1,5 +1,16 @@
 ## Unreleased
 
+### dart-runner / flutter-runner: run in git worktrees
+
+- `working_dir=.worktrees/<slug>` (or `.worktrees/<slug>/<sub-dir>`) runs the command inside a git worktree, from a session whose `project_dir` is the main checkout. The path rules are the filesystem tool's: only an existing worktree, no hidden segments or `..` after the slug, refused when `project_dir` is itself a worktree, and nothing is created. A sub-folder project maps to `<repo>/.worktrees/<slug>/<project>`.
+- In a fresh worktree, run `pub-get` with the same `working_dir` first. The package-config guard refuses the package-resolving operations until then.
+- A worktree-side `project_dir` that is aliased to the registered main checkout is now refused, because it would run on the main checkout's files. The error names the equivalent `project_dir` + `working_dir` call. `get_output`, `list_sessions` and `cancel` are not affected, and neither are sessions registered on the worktree path.
+- Toolchain selection (`shell.nix` / `flake.nix`, FVM) stays anchored on the registered project dir. A branch that changes the toolchain pin still runs with the main checkout's toolchain.
+- `resolveWorkingDir` moved to `shared_libs/lib/src/working_dir.dart`. New test-only library `package:jhsware_code_shared_libs/testing.dart` (`McpStdioTestClient`). New end-to-end tests for both runners; the flutter-runner package-config guard is now covered by a test.
+- The skills `planner-do-parent-task` and `planner-do-sub-task` and the `runner-agent` now run the runners in the worktree (rebuild the plugin).
+
+Rebuild + reinstall the runner binaries (`build.sh`) to pick this up.
+
 ### git: worktree operations and unstage
 
 - New `unstage` operation (`files`, or `all=true` / `files: ["."]`). Changes only the index (`git restore --staged`; `git rm --cached` without `-f` in a repository without commits).
@@ -15,7 +26,6 @@
 - Paths of the form `.worktrees/<slug>/<path>` read and edit files in a git worktree, with the same allowed paths as the main checkout. Only when `project_dir` is the main checkout.
 - `.worktrees` and `.worktrees/<slug>` cannot be created or changed with the filesystem tool; only the git tool creates and removes worktrees.
 - `read-files` denial text is now `Not allowed for: <path>. ...`.
-- Known limitation: `dart-runner` / `flutter-runner` `working_dir` still rejects `.worktrees`. Run builds and tests in a session registered on the worktree project path.
 
 Rebuild + reinstall the git and filesystem binaries (`build.sh`) to pick this up.
 

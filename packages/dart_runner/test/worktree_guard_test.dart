@@ -1,89 +1,20 @@
 @Timeout(Duration(minutes: 3))
 library;
 
-import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:jhsware_code_shared_libs/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-
-/// Minimal MCP stdio client: newline-delimited JSON-RPC, enough to call the
-/// dart-runner tool on a real server process.
-class _McpClient {
-  _McpClient(this._process) {
-    _process.stdout
-        .transform(utf8.decoder)
-        .transform(const LineSplitter())
-        .listen(_onLine);
-    _process.stderr.drain<void>();
-  }
-
-  final Process _process;
-  final _pending = <int, Completer<Map<String, dynamic>>>{};
-  var _nextId = 1;
-
-  void _onLine(String line) {
-    final Object? message;
-    try {
-      message = jsonDecode(line);
-    } on FormatException {
-      return; // not a protocol line
-    }
-    if (message is! Map<String, dynamic>) return;
-    final id = message['id'];
-    final isResponse =
-        message.containsKey('result') || message.containsKey('error');
-    if (id is int && isResponse) _pending.remove(id)?.complete(message);
-  }
-
-  Future<Map<String, dynamic>> request(
-    String method,
-    Map<String, dynamic> params,
-  ) {
-    final id = _nextId++;
-    final completer = Completer<Map<String, dynamic>>();
-    _pending[id] = completer;
-    _process.stdin.writeln(
-      jsonEncode({
-        'jsonrpc': '2.0',
-        'id': id,
-        'method': method,
-        'params': params,
-      }),
-    );
-    return completer.future;
-  }
-
-  Future<void> initialize() async {
-    await request('initialize', {
-      'protocolVersion': '2024-11-05',
-      'capabilities': <String, dynamic>{},
-      'clientInfo': {'name': 'worktree-guard-test', 'version': '0'},
-    });
-    _process.stdin.writeln(
-      jsonEncode({'jsonrpc': '2.0', 'method': 'notifications/initialized'}),
-    );
-  }
-
-  /// Calls the dart-runner tool and returns the text of its result.
-  Future<String> callRunner(Map<String, dynamic> arguments) async {
-    final response = await request('tools/call', {
-      'name': 'dart-runner',
-      'arguments': arguments,
-      '_meta': {'progressToken': 'guard-$_nextId'},
-    });
-    final result = response['result'] as Map<String, dynamic>;
-    final content = result['content'] as List<dynamic>;
-    return (content.first as Map<String, dynamic>)['text'] as String;
-  }
-}
 
 void main() {
   late Directory tmp;
   late String worktree;
   late Process server;
-  late _McpClient client;
+  late McpStdioTestClient client;
+
+  Future<String> callRunner(Map<String, dynamic> arguments) =>
+      client.callTool('dart-runner', arguments);
 
   setUp(() async {
     tmp = Directory.systemTemp.createTempSync('dart_runner_worktree_guard_');
@@ -107,8 +38,8 @@ void main() {
       'bin/dart_runner_mcp.dart',
       '--project-dir=$worktree',
     ]);
-    client = _McpClient(server);
-    await client.initialize();
+    client = McpStdioTestClient(server);
+    await client.initialize(clientName: 'worktree-guard-test');
   });
 
   tearDown(() {
@@ -117,7 +48,7 @@ void main() {
   });
 
   test('fresh worktree: analyze is refused until pub-get has run', () async {
-    final refused = await client.callRunner({
+    final refused = await callRunner({
       'project_dir': worktree,
       'operation': 'analyze',
     });
@@ -126,14 +57,14 @@ void main() {
     expect(refused, contains('pub-get'));
 
     // Operations that do not read the package config stay available.
-    final sessions = await client.callRunner({
+    final sessions = await callRunner({
       'project_dir': worktree,
       'operation': 'list_sessions',
     });
     expect(sessions, contains('"sessions"'));
 
     // The remedy itself is never refused.
-    final pubGet = await client.callRunner({
+    final pubGet = await callRunner({
       'project_dir': worktree,
       'operation': 'pub-get',
     });
@@ -143,7 +74,7 @@ void main() {
       isTrue,
     );
 
-    final analyzed = await client.callRunner({
+    final analyzed = await callRunner({
       'project_dir': worktree,
       'operation': 'analyze',
     });

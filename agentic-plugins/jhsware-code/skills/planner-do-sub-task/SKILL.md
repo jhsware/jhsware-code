@@ -43,7 +43,7 @@ When processing a step:
 - [ ] Step 5: When step is completed, mark step done
 
 ## Working in the Parent Task's Worktree
-When the parent task passes a worktree branch and slug, skip Step 2 (branch creation) and Steps 7–8 (merge); the parent merges at the end. Edit files with the filesystem tool as `.worktrees/<slug>/<path>` and run git `status`/`add`/`unstage`/`commit`/`diff`/`log` with `worktree=<branch>`. Never create or remove worktrees in a sub-task. The runners cannot target `.worktrees`; if tests or builds must run in the worktree, tell the parent so it can ask the user.
+When the parent task passes a worktree branch and slug, skip Step 2 (branch creation) and Steps 7–8 (merge); the parent merges at the end. Edit files with the filesystem tool as `.worktrees/<slug>/<path>` and run git `status`/`add`/`unstage`/`commit`/`diff`/`log` with `worktree=<branch>`. Never create or remove worktrees in a sub-task. Run dart-runner / flutter-runner in the worktree with `working_dir=.worktrees/<slug>` (or `.worktrees/<slug>/<sub-dir>`) and the main checkout as `project_dir`; in a fresh worktree run `pub-get` with that `working_dir` first.
 
 ## Tool Reference
 

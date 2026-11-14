@@ -43,7 +43,7 @@ Use one git worktree per parent task, shared by all its sub-tasks. Worktrees let
 3. Pass branch and slug to each sub-task. Sub-tasks edit files with the filesystem tool as `.worktrees/<slug>/<path>` (same project-relative path and allowed paths as the main checkout) and run git `status`/`add`/`unstage`/`commit`/`diff`/`log` with `worktree=<branch>`. They do not create branches or merge.
 4. When all sub-tasks are done, run git `worktree-merge branch=<branch>`. On conflicts, resolve them in the worktree with the filesystem tool, run `add` and `commit` with `worktree=<branch>`, and run `worktree-merge` again. If you cannot resolve them, run `worktree-merge branch=<branch> abort=true` and ask the user. If it refuses because the main checkout has uncommitted changes, ask the user to commit or stash them.
 5. After a successful merge, run git `worktree-remove branch=<branch>` (add `delete_branch=true` to also delete the merged branch).
-6. The runners cannot target `.worktrees`. If builds or tests must run in the worktree, ask the user to start a session registered on the worktree project path (`<repo>/.worktrees/<slug>`).
+6. Builds and tests run in the worktree too: the parent and sub-tasks call dart-runner / flutter-runner with `working_dir=.worktrees/<slug>` (or `.worktrees/<slug>/<sub-dir>`) and keep `project_dir` on the main checkout. After `worktree-create`, run `pub-get` once with `working_dir=.worktrees/<slug>` (and with any sub-package `working_dir` that needs its own package config) before the first analyze or test.
 
 ## Tool Reference
 

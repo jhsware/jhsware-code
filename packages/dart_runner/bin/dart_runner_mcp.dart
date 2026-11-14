@@ -98,11 +98,12 @@ Operations:
 For long-running operations (analyze, test, run), a session_id is returned.
 Use get_output with the session_id to poll for output.
 
-In a fresh git worktree, run pub-get first: analyze, test, run and pub-run are
-refused until the worktree has its own package config.
-
 Use 'working_dir' (optional) to run commands from a sub-directory of project_dir —
-useful for monorepo packages (e.g. working_dir='packages/foo' for code generation).''',
+useful for monorepo packages (e.g. working_dir='packages/foo' for code generation).
+Git worktrees: working_dir='.worktrees/<slug>' (or '.worktrees/<slug>/<sub-dir>')
+runs inside the worktree created by the git tool; project_dir stays the main
+checkout. In a fresh worktree, run pub-get there first: analyze, test, run and
+pub-run are refused until the worktree has its own package config.''',
 
     inputSchema: ToolInputSchema(
       properties: {
@@ -113,7 +114,7 @@ useful for monorepo packages (e.g. working_dir='packages/foo' for code generatio
         'working_dir': JsonSchema.string(
           description:
               'Optional sub-directory within project_dir to run the command from. '
-              'Relative path only (no absolute, no "..", no hidden segments). '
+              'Relative path only (no absolute, no "..", no hidden segments, except a leading .worktrees/<slug> to run inside a git worktree). '
               'Example: working_dir="packages/foo" for monorepo code generation.',
         ),
 
@@ -202,6 +203,10 @@ const _validOperations = [
 /// has none of its own (see missingWorktreePackageConfig).
 const _guardedOperations = {'analyze', 'test', 'run', 'pub-run'};
 
+/// Operations that run no command. Never refused for a worktree-side
+/// project_dir (see worktreeProjectDirMismatch).
+const _sessionOperations = {'get_output', 'list_sessions', 'cancel'};
+
 Future<CallToolResult> _handleDartRunner(
   Map<String, dynamic> args,
   RequestHandlerExtra extra,
@@ -232,6 +237,21 @@ Future<CallToolResult> _handleDartRunner(
     return error;
   }
 
+  // A worktree-side project_dir aliased to the main checkout would run on
+  // the main checkout's files. Point to working_dir=.worktrees/<slug>.
+  if (!_sessionOperations.contains(operation)) {
+    if (worktreeProjectDirMismatch(
+          requested: requestedDir,
+          resolvedProjectDir: projectDir,
+          workingDir: args['working_dir'] as String?,
+        )
+        case final message?) {
+      return validationError('project_dir', message);
+    }
+  }
+
+  // Toolchain detection (shell.nix / flake.nix) stays anchored on the
+  // registered project dir, also when working_dir is inside a worktree.
   final projectRoot = Directory(projectDir);
   final allowFallback = serverArgs.allowToolchainFallback;
 
