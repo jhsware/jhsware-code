@@ -38,14 +38,18 @@ void main() {
     late HttpServer server;
     late PlannerApiClient client;
     late PlannerConfig config;
+    // Every request the mock server receives, as '<METHOD> <path>'.
+    late List<String> requests;
     const projectDir = '/tmp/myproj';
 
     setUp(() async {
+      requests = <String>[];
       server = await HttpServer.bind('127.0.0.1', 0);
       server.listen((req) async {
         final path =
             '${req.uri.path}'
             '${req.uri.hasQuery ? '?${req.uri.query}' : ''}';
+        requests.add('${req.method} $path');
         final body = await utf8.decoder.bind(req).join();
         req.response.headers.contentType = ContentType.json;
         req.response.write(
@@ -75,6 +79,9 @@ void main() {
       final r = await dispatchPlanner(args, client, config);
       return jsonDecode(_resultText(r)) as Map<String, dynamic>;
     }
+
+    Future<String> callText(Map<String, dynamic> args) async =>
+        _resultText(await dispatchPlanner(args, client, config));
 
     test('list-projects is answered locally', () async {
       final r = await call({'operation': 'list-projects'});
@@ -190,6 +197,95 @@ void main() {
         config,
       );
       expect(_resultText(r), 'Error: local_path is required');
+    });
+
+    test('create-project refuses a worktree root', () async {
+      final text = await callText({
+        'operation': 'create-project',
+        'local_path': '/repo/.worktrees/feat-x',
+      });
+      expect(text, startsWith('Error: local_path is inside a git worktree'));
+      expect(
+        text,
+        'Error: local_path is inside a git worktree '
+        '(/repo/.worktrees/feat-x). '
+        'Planner projects belong to the main checkout (/repo); '
+        "use that project's project_dir instead of creating a new project.",
+      );
+    });
+
+    test('create-project refuses a sub-folder of a worktree', () async {
+      final text = await callText({
+        'operation': 'create-project',
+        'local_path': '/repo/.worktrees/feat-x/packages/app',
+      });
+      expect(text, startsWith('Error: local_path is inside a git worktree'));
+      expect(text, contains('(/repo/.worktrees/feat-x/packages/app)'));
+      expect(text, contains('main checkout (/repo/packages/app);'));
+    });
+
+    test('create-project sends no request when refused', () async {
+      await callText({
+        'operation': 'create-project',
+        'local_path': '/repo/.worktrees/feat-x',
+        'name': 'Feat X',
+      });
+      await callText({
+        'operation': 'create-project',
+        'local_path': '/repo/.worktrees/feat-x/packages/app',
+      });
+      expect(requests, isEmpty);
+    });
+
+    test('create-project forwards .worktrees-backup paths as today', () async {
+      final r = await call({
+        'operation': 'create-project',
+        'local_path': '/repo/.worktrees-backup/x',
+      });
+      expect(r['_method'], 'POST');
+      expect(r['_path'], '/projects');
+      expect(r['_body'], {'local_path': '/repo/.worktrees-backup/x'});
+      // The request recorder sees forwarded calls.
+      expect(requests, ['POST /projects']);
+    });
+
+    test('create-project forwards a bare <root>/.worktrees path', () async {
+      final r = await call({
+        'operation': 'create-project',
+        'local_path': '/repo/.worktrees',
+      });
+      expect(r['_method'], 'POST');
+      expect(r['_path'], '/projects');
+      expect(r['_body'], {'local_path': '/repo/.worktrees'});
+    });
+
+    test('unresolved worktree project_dir gets the worktree hint', () async {
+      final text = await callText({
+        'operation': 'show-task',
+        'project_dir': '/other/.worktrees/feat-x',
+        'id': 'x',
+      });
+      expect(
+        text,
+        startsWith('Error: project_dir must be one of: $projectDir'),
+      );
+      expect(
+        text,
+        contains(
+          "This is a git worktree path: pass the main checkout's project_dir. "
+          'Do not create a planner project for a worktree.',
+        ),
+      );
+      expect(requests, isEmpty);
+    });
+
+    test('unresolved non-worktree project_dir has no worktree hint', () async {
+      final text = await callText({
+        'operation': 'show-task',
+        'project_dir': '/nope',
+        'id': 'x',
+      });
+      expect(text, 'Error: project_dir must be one of: $projectDir');
     });
 
     test('validOperations includes create-project', () {

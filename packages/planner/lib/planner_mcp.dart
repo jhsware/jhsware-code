@@ -4,3 +4,4 @@ library;
 export 'src/api_client.dart';
 export 'src/config.dart';
 export 'src/tool.dart';
+export 'src/tool_definition.dart';
