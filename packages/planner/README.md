@@ -35,6 +35,8 @@ require `project_dir`. `create-project` provisions a project on the server from
 a `local_path` (optional `name`) via `POST /projects`, returning the project
 record (`id`, `name`, `local_path`, `has_instructions`).
 
+`create-project` refuses a `local_path` inside `.worktrees/<slug>`; in a worktree session use the main checkout's `project_dir`.
+
 ## Tests
 
 ```bash
