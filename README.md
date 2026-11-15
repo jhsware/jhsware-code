@@ -109,6 +109,7 @@ Package `jhsware_code_planner`, tool `planner`. Task and step management for AI-
 that proxies every operation to a running **planner_server** over HTTPS — it
 requires a server URL and a service token (or mTLS client cert) and keeps no local
 database (see [Planner server connection](#planner-server-connection)). Operations:
+- Projects: `list-projects`, `create-project` (neither needs `project_dir`)
 - Task operations: `add-task`, `show-task`, `update-task`, `list-tasks`
 - Step operations: `add-step`, `show-step`, `update-step`
 - Memory: `show-task-memory`, `update-task-memory`
@@ -116,6 +117,8 @@ database (see [Planner server connection](#planner-server-connection)). Operatio
 - Slates: `add-slate`, `show-slate`, `update-slate`, `list-slates`
 - Timeline: `log-commit`, `log-merge`, `get-timeline`, `get-audit-trail`
 - Parent task pattern with sub-task references
+
+`create-project` refuses a `local_path` inside `.worktrees/<slug>`; in a worktree session use the main checkout's `project_dir`.
 
 ### 4. Code Index MCP (`packages/code_index/bin/code_index_mcp.dart`)
 Package `jhsware_code_code_index`, tool `code-index`. Layered code indexing for token-efficient codebase exploration. Maintains a persistent SQLite index with five information layers (metadata → short summary → symbols → per-symbol descriptions → public API). Uses `package:analyzer` for Dart files; delegates to Haiku for LLM-generated summaries. Stale detection on every read via XXH3 hashing.

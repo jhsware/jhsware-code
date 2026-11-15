@@ -1,5 +1,14 @@
 ## Unreleased
 
+### planner: refuse create-project for git worktree paths
+
+- `create-project` refuses a `local_path` inside `.worktrees/<slug>` (the worktree root or any folder below it) and sends no request to planner_server. The error names the main checkout path: planner projects belong to the main checkout, so use that project's `project_dir`. `.worktrees-backup/...` and a bare `<root>/.worktrees` are not affected.
+- When `project_dir` does not resolve and the path is inside `.worktrees/<slug>`, the error now adds a hint: pass the main checkout's `project_dir`, and do not create a planner project for a worktree.
+- The tool description's `create-project` line states the rule.
+- planner_server does not check this yet; the same rule for the server is tracked in the planner_server project.
+
+Rebuild + reinstall the planner binary (`jhsware-code-planner`, `build.sh`) to pick this up. When the planner runs from source, the change applies after the MCP server restarts.
+
 ### dart-runner / flutter-runner: run in git worktrees
 
 - `working_dir=.worktrees/<slug>` (or `.worktrees/<slug>/<sub-dir>`) runs the command inside a git worktree, from a session whose `project_dir` is the main checkout. The path rules are the filesystem tool's: only an existing worktree, no hidden segments or `..` after the slug, refused when `project_dir` is itself a worktree, and nothing is created. A sub-folder project maps to `<repo>/.worktrees/<slug>/<project>`.
