@@ -61,7 +61,7 @@ void registerPlannerTool(
 
 Operations:
 - list-projects: List all registered project directories with their short names. Takes no arguments. Returns project_dir (full path) and project_name (basename) for each.
-- create-project: Create/register a project from a local files folder path on the server. Requires: local_path. Optional: name. Idempotent/additive; does not require project_dir.
+- create-project: Create/register a project from a local files folder path on the server. Requires: local_path. Optional: name. Idempotent/additive; does not require project_dir. Refuses paths inside .worktrees/<slug> (git worktrees); use the main checkout's project_dir there.
 - get-project-instructions: Read project instructions from AGENTS.md
 - add-task: Create a new task
 - show-task: Show task details with list of steps and linked backlog items. Requires: id.
@@ -268,9 +268,17 @@ Future<CallToolResult> dispatchPlanner(
   // (see resolveProjectDirAlias).
   final projectDir = resolveProjectDirAlias(requestedDir, config.projectDirs);
   if (projectDir == null) {
-    return _text(
-      'Error: project_dir must be one of: ${config.projectDirs.join(', ')}',
-    );
+    final message =
+        'Error: project_dir must be one of: ${config.projectDirs.join(', ')}';
+    // An agent in a worktree session must use the main checkout's
+    // project_dir, not register a new planner project for the worktree.
+    if (stripWorktreeInfix(requestedDir) != null) {
+      return _text(
+        "$message This is a git worktree path: pass the main checkout's "
+        'project_dir. Do not create a planner project for a worktree.',
+      );
+    }
+    return _text(message);
   }
   final proj = Uri.encodeComponent(p.basename(projectDir));
 
