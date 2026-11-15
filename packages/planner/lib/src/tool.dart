@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:jhsware_code_shared_libs/shared_libs.dart'
-    show resolveProjectDirAlias;
+    show resolveProjectDirAlias, stripWorktreeInfix;
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:path/path.dart' as p;
 
@@ -234,6 +234,17 @@ Future<CallToolResult> dispatchPlanner(
     final localPath = (args['local_path'] as String?)?.trim();
     if (localPath == null || localPath.isEmpty) {
       return _text('Error: local_path is required');
+    }
+    // Planner data belongs to the main checkout: refuse to register a
+    // project for a git worktree folder (`<root>/.worktrees/<slug>[/<rest>]`).
+    // No request is sent to planner_server.
+    final mainCheckout = stripWorktreeInfix(localPath);
+    if (mainCheckout != null) {
+      return _text(
+        'Error: local_path is inside a git worktree ($localPath). '
+        'Planner projects belong to the main checkout ($mainCheckout); '
+        "use that project's project_dir instead of creating a new project.",
+      );
     }
     try {
       final name = args['name'] as String?;
