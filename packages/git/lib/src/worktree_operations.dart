@@ -141,21 +141,31 @@ class WorktreeOperations {
   }
 
   /// List all worktrees: path, branch, short HEAD and flags.
+  ///
+  /// A worktree in which `git status` fails is flagged `broken` and explained
+  /// below the list; it never fails the listing. The usual cause is a
+  /// repository that was moved: git still lists the worktree (its directory
+  /// exists, so it is not prunable), but the worktree's `.git` file points
+  /// at the old location.
   Future<CallToolResult> worktreeList() async {
     final entries = await listWorktrees(workingDir);
     if (entries.isEmpty) return textResult('No worktrees');
 
     final mainPath = entries.first.path;
     final lines = <String>[];
+    final broken = <String>[];
     for (final entry in entries) {
+      final hasDir = !entry.prunable && Directory(entry.path).existsSync();
+      final status = hasDir ? await _statusOf(entry.path) : null;
+      if (status?.error case final error?) {
+        broken.add('Broken: git status failed in ${entry.path}: $error');
+      }
       final flags = <String>[
         if (entry.isMain) 'main',
         if (entry.locked) 'locked',
         if (entry.prunable) 'prunable',
-        if (!entry.prunable &&
-            Directory(entry.path).existsSync() &&
-            await isWorktreeDirty(entry.path))
-          'dirty',
+        if (status?.error != null) 'broken',
+        if (status?.dirty ?? false) 'dirty',
       ];
       final path = !entry.isMain && p.isWithin(mainPath, entry.path)
           ? p.relative(entry.path, from: mainPath)
@@ -164,7 +174,39 @@ class WorktreeOperations {
       final flagText = flags.isEmpty ? '' : '  [${flags.join(', ')}]';
       lines.add('$path  $branch  ${entry.shortHead}$flagText');
     }
+    if (broken.isNotEmpty) {
+      lines
+        ..add('')
+        ..addAll(broken)
+        ..add(
+          'The developer can repair a broken worktree with "git worktree '
+          'repair <path>" run in $mainPath (when the repository was moved), '
+          'or delete its directory and run "git worktree prune". Nothing '
+          'was changed.',
+        );
+    }
     return textResult(lines.join('\n'));
+  }
+
+  /// `git status --porcelain` in the worktree at [path]: whether it reports
+  /// changes, or the error when git cannot run there. Never throws.
+  Future<({bool dirty, String? error})> _statusOf(String path) async {
+    try {
+      final result = await runGit(Directory(path), ['status', '--porcelain']);
+      if (result.exitCode == 0) {
+        final changes = (result.stdout as String).trim();
+        return (dirty: changes.isNotEmpty, error: null);
+      }
+      final stderr = (result.stderr as String).trim();
+      return (
+        dirty: false,
+        error: stderr.isEmpty
+            ? 'exit code ${result.exitCode}'
+            : stderr.split('\n').first,
+      );
+    } on ProcessException catch (e) {
+      return (dirty: false, error: e.message);
+    }
   }
 
   /// Remove the clean worktree for [branch] under `.worktrees/`, and with

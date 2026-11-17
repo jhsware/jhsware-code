@@ -287,5 +287,64 @@ void main() {
       expect(text, contains('.worktrees/det  detached'));
       expect(text, contains('[locked]'));
     });
+
+    // A repository that was moved: git still lists the external worktree
+    // (its directory exists, so it is not prunable), but the worktree's
+    // `.git` file points at the old location and git fails inside it.
+    test('flags a worktree of a moved repository as broken', () async {
+      await git([
+        'worktree',
+        'add',
+        '-b',
+        'old-wt',
+        p.join(tempDir.path, 'ext', 'old-wt'),
+      ]);
+      final moved = p.join(tempDir.path, 'moved');
+      await Directory(repo).rename(moved);
+      repo = moved;
+      await create('feat/x');
+      await File(p.join(wtPath('feat-x'), 'new.txt')).writeAsString('n');
+      final head = (await git(['rev-parse', 'HEAD'])).substring(0, 7);
+
+      expect(await porcelain(), isNot(contains('prunable')));
+
+      final lines = (await list()).split('\n');
+      expect(lines, hasLength(6));
+      expect(lines[0], endsWith('main  $head  [main]'));
+      expect(
+        lines.sublist(1, 3),
+        containsAll([
+          endsWith('ext/old-wt  old-wt  $head  [broken]'),
+          '.worktrees/feat-x  feat/x  $head  [dirty]',
+        ]),
+      );
+      expect(lines[3], isEmpty);
+      expect(lines[4], startsWith('Broken: git status failed in '));
+      expect(lines[4], contains(p.join('ext', 'old-wt')));
+      expect(lines[4], contains('not a git repository'));
+      expect(lines[5], contains('"git worktree repair <path>"'));
+      expect(lines[5], contains('"git worktree prune"'));
+      expect(lines[5], endsWith('Nothing was changed.'));
+    });
+
+    test('flags a worktree with a dangling .git file as broken', () async {
+      await create('bad');
+      await File(
+        p.join(wtPath('bad'), '.git'),
+      ).writeAsString('gitdir: /nonexistent/repo/.git/worktrees/bad\n');
+      final head = (await git(['rev-parse', 'HEAD'])).substring(0, 7);
+
+      final lines = (await list()).split('\n');
+      expect(lines, hasLength(5));
+      expect(lines[0], endsWith('main  $head  [main]'));
+      expect(lines[1], '.worktrees/bad  bad  $head  [broken]');
+      expect(lines[2], isEmpty);
+      expect(lines[3], startsWith('Broken: git status failed in '));
+      expect(lines[3], contains('not a git repository'));
+      expect(lines[4], contains('"git worktree repair <path>"'));
+
+      // Listing changes nothing: the entry is still registered.
+      expect(await porcelain(), contains(p.join('.worktrees', 'bad')));
+    });
   });
 }
