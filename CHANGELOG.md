@@ -1,5 +1,13 @@
 ## Unreleased
 
+### git: worktree-list tolerates broken worktrees
+
+- `worktree-list` no longer fails when git cannot run in one of the listed worktrees. That worktree is listed with a `[broken]` flag, followed by a `Broken: git status failed in <path>: <git error>` line per broken worktree and a hint on how to fix it. All other worktrees are listed as before.
+- The usual cause is a repository that was moved while a worktree outside it was left on disk: the worktree's `.git` file still points at the old location. Git lists such a worktree as healthy, and `git worktree prune` does not remove it while its directory exists.
+- The fix is manual: `git worktree repair <path>` run in the main checkout, or delete the worktree directory and run `git worktree prune`. The tool does not repair or prune these worktrees itself.
+
+Rebuild + reinstall the git binary (`build.sh`) to pick this up.
+
 ### planner: refuse create-project for git worktree paths
 
 - `create-project` refuses a `local_path` inside `.worktrees/<slug>` (the worktree root or any folder below it) and sends no request to planner_server. The error names the main checkout path: planner projects belong to the main checkout, so use that project's `project_dir`. `.worktrees-backup/...` and a bare `<root>/.worktrees` are not affected.

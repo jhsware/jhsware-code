@@ -25,7 +25,7 @@ Operations:
 - tag-create: Create a new tag
 - tag-list: List all tags
 - remote-list: List remotes with their fetch/push URLs
-- worktree-list: List worktrees with branch, HEAD and main/locked/prunable/dirty flags
+- worktree-list: List worktrees with branch, HEAD and main/locked/prunable/broken/dirty flags (broken: git cannot run in that worktree; the listing explains how to fix it)
 - worktree-create: Create (or reuse) a worktree for a branch at <repo>/.worktrees/<branch-slug> (new branch from 'from', default HEAD)
 - worktree-merge: Merge a worktree branch into the base checked out in the main checkout: first merges the base into the branch inside the worktree (conflicts stay there), then a --no-ff merge in main that cannot conflict. abort=true aborts a conflicted sync.
 - worktree-remove: Remove a clean worktree under .worktrees/ (refuses uncommitted work; delete_branch=true also deletes the branch if fully merged)
