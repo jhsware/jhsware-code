@@ -25,3 +25,4 @@ export 'src/validation.dart';
 export 'src/working_dir.dart';
 export 'src/worktree_package_config.dart';
 export 'src/worktree_paths.dart';
+export 'src/worktree_pub_overrides.dart';

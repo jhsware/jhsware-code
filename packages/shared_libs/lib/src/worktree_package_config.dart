@@ -65,5 +65,6 @@ String? missingWorktreePackageConfig(Directory workingDir) {
       "the main checkout's package config and resolve local package: "
       "imports to the main checkout's sources instead of this worktree's. "
       'Run the pub-get operation first (same project_dir and working_dir), '
-      'then retry.';
+      'then retry. If relative path dependencies point outside the '
+      'repository, run pub-overrides before pub-get.';
 }

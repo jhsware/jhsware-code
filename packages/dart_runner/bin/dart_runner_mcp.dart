@@ -1,7 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:mcp_dart/mcp_dart.dart';
+import 'package:jhsware_code_dart_runner/src/dart_commands.dart';
 import 'package:jhsware_code_dart_runner/src/nix_command.dart';
 import 'package:jhsware_code_shared_libs/shared_libs.dart';
 
@@ -86,6 +86,7 @@ Operations:
 - run: Run 'dart run' to execute a Dart program
 - format: Run 'dart format' on the given target file or directory (target is REQUIRED)
 - pub-get: Run 'dart pub get' to fetch dependencies
+- pub-overrides: In a git worktree, re-point relative path deps via a git-ignored pubspec_overrides.yaml
 - pub-run: Run 'dart pub run <package> [args...]' - used for code generation
            (e.g. target='build_runner', args=['build', '--delete-conflicting-outputs']).
            The target parameter is REQUIRED and specifies the package to run.
@@ -102,8 +103,8 @@ Use 'working_dir' (optional) to run commands from a sub-directory of project_dir
 useful for monorepo packages (e.g. working_dir='packages/foo' for code generation).
 Git worktrees: working_dir='.worktrees/<slug>' (or '.worktrees/<slug>/<sub-dir>')
 runs inside the worktree created by the git tool; project_dir stays the main
-checkout. In a fresh worktree, run pub-get there first: analyze, test, run and
-pub-run are refused until the worktree has its own package config.''',
+checkout. In a fresh worktree, run pub-overrides then pub-get there first: analyze,
+test, run and pub-run are refused until the worktree has its own package config.''',
 
     inputSchema: ToolInputSchema(
       properties: {
@@ -126,6 +127,7 @@ pub-run are refused until the worktree has its own package config.''',
             'run',
             'format',
             'pub-get',
+            'pub-overrides',
             'pub-run',
             'get_output',
             'list_sessions',
@@ -193,6 +195,7 @@ const _validOperations = [
   'run',
   'format',
   'pub-get',
+  'pub-overrides',
   'pub-run',
   'get_output',
   'list_sessions',
@@ -275,7 +278,7 @@ Future<CallToolResult> _handleDartRunner(
     switch (operation) {
       case 'analyze':
         final target = args['target'] as String?;
-        return _startDartCommandWithProgress(
+        return startDartCommandWithProgress(
           extra,
           projectRoot,
           workingDir,
@@ -287,7 +290,7 @@ Future<CallToolResult> _handleDartRunner(
 
       case 'test':
         final target = args['target'] as String?;
-        return _startDartCommandWithProgress(
+        return startDartCommandWithProgress(
           extra,
           projectRoot,
           workingDir,
@@ -299,7 +302,7 @@ Future<CallToolResult> _handleDartRunner(
 
       case 'run':
         final target = args['target'] as String?;
-        return _startDartCommandWithProgress(
+        return startDartCommandWithProgress(
           extra,
           projectRoot,
           workingDir,
@@ -315,24 +318,27 @@ Future<CallToolResult> _handleDartRunner(
         if (requireString(target, 'target') case final error?) {
           return error;
         }
-        return await _runDartCommandSync(projectRoot, workingDir, [
+        return await runDartCommandSync(projectRoot, workingDir, [
           'format',
           target!,
           ...?_getExtraArgs(args),
         ], allowFallback: allowFallback);
       case 'pub-get':
-        return await _runDartCommandSync(projectRoot, workingDir, [
+        return await runDartCommandSync(projectRoot, workingDir, [
           'pub',
           'get',
           ...?_getExtraArgs(args),
         ], allowFallback: allowFallback);
+
+      case 'pub-overrides':
+        return await pubOverridesResult(workingDir);
 
       case 'pub-run':
         final target = args['target'] as String?;
         if (requireString(target, 'target') case final error?) {
           return error;
         }
-        return _startDartCommandWithProgress(
+        return startDartCommandWithProgress(
           extra,
           projectRoot,
           workingDir,
@@ -379,104 +385,4 @@ List<String>? _getExtraArgs(Map<String, dynamic> args) {
     return extraArgs.cast<String>();
   }
   return null;
-}
-
-/// Start a long-running Dart command with progress notifications
-Future<CallToolResult> _startDartCommandWithProgress(
-  RequestHandlerExtra extra,
-  Directory projectRoot,
-  Directory workingDir,
-  SessionManager sessionManager,
-  String operation,
-  List<String> dartArgs, {
-  required bool allowFallback,
-}) async {
-  final cmd = getDartCommand(
-    projectRoot,
-    dartArgs,
-    allowFallback: allowFallback,
-  );
-  if (cmd.error != null) return cmd.error!;
-
-  final sessionId = sessionManager.createSession(operation, cmd.display);
-  final session = sessionManager.getSession(sessionId)!;
-
-  final outputStream = streamCommand(
-    workingDir,
-    cmd.executable,
-    cmd.args,
-    onProcessStarted: (process) => session.setProcess(process),
-  );
-
-  final allOutput = StringBuffer();
-  var chunkCount = 0;
-
-  await for (final chunk in outputStream) {
-    session.chunks.add(chunk);
-    allOutput.write(chunk);
-    chunkCount++;
-
-    // Send progress notification with latest output
-    await extra.sendProgress(
-      chunkCount.toDouble(),
-      message: 'Running $operation... (${allOutput.length} chars received)',
-    );
-  }
-
-  session.isComplete = true;
-
-  // Return final complete result
-  final response = <String, dynamic>{
-    'status': 'completed',
-    'session_id': sessionId,
-    'operation': operation,
-    'command': cmd.display,
-    if (workingDir.path != projectRoot.path) 'working_dir': workingDir.path,
-    'output': allOutput.toString(),
-  };
-
-  return textResult(jsonEncode(response));
-}
-
-/// Run a short Dart command synchronously
-Future<CallToolResult> _runDartCommandSync(
-  Directory projectRoot,
-  Directory workingDir,
-  List<String> dartArgs, {
-  required bool allowFallback,
-}) async {
-  final cmd = getDartCommand(
-    projectRoot,
-    dartArgs,
-    allowFallback: allowFallback,
-  );
-  if (cmd.error != null) return cmd.error!;
-
-  try {
-    final result = await runCommand(workingDir, cmd.executable, cmd.args);
-
-    final output = StringBuffer();
-    output.writeln('Command: ${cmd.display}');
-    if (workingDir.path != projectRoot.path) {
-      output.writeln('Working directory: ${workingDir.path}');
-    }
-    output.writeln('Exit code: ${result.exitCode}');
-    output.writeln('');
-
-    if ((result.stdout as String).isNotEmpty) {
-      output.writeln('Output:');
-      output.writeln(result.stdout);
-    }
-
-    if ((result.stderr as String).isNotEmpty) {
-      output.writeln('Errors:');
-      output.writeln(result.stderr);
-    }
-
-    return textResult(output.toString());
-  } catch (e, stackTrace) {
-    return errorResult('dart-runner:command', e, stackTrace, {
-      'command': cmd.display,
-    });
-  }
 }

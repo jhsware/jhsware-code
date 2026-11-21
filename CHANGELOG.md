@@ -1,5 +1,16 @@
 ## Unreleased
 
+### dart-runner / flutter-runner: pub-overrides for git worktrees
+
+- New `pub-overrides` operation. With `working_dir=.worktrees/<slug>` (or `.worktrees/<slug>/<sub-dir>`) it writes a `pubspec_overrides.yaml` that re-points relative `path:` dependencies leaving the worktree (local development packages next to the repository) to the package they reach from the main checkout. Paths inside the repository are left alone.
+- `pubspec_overrides.yaml` replaces the pubspec's whole `dependency_overrides`, so those are carried over. An untracked `pubspec_overrides.yaml` in the main checkout takes their place, as it does there.
+- `pubspec_overrides.yaml` is added to the worktree's root `.gitignore` (commit that change on the branch). The generated file starts with a marker line; a file without it is never overwritten.
+- If `pubspec_overrides.yaml` is tracked by git, the operation refuses with a warning: untrack it on the base branch (`git rm --cached`, add it to `.gitignore`, commit) before working in a worktree.
+- Refused outside a worktree. Run it before `pub-get` in a fresh worktree; the package-config guard message says so.
+- dart-runner's command helpers moved to `packages/dart_runner/lib/src/dart_commands.dart`.
+
+Rebuild + reinstall the runner binaries (`build.sh`) to pick this up.
+
 ### git: worktree-list tolerates broken worktrees
 
 - `worktree-list` no longer fails when git cannot run in one of the listed worktrees. That worktree is listed with a `[broken]` flag, followed by a `Broken: git status failed in <path>: <git error>` line per broken worktree and a hint on how to fix it. All other worktrees are listed as before.
