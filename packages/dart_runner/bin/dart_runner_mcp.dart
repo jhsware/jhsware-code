@@ -86,6 +86,7 @@ Operations:
 - run: Run 'dart run' to execute a Dart program
 - format: Run 'dart format' on the given target file or directory (target is REQUIRED)
 - pub-get: Run 'dart pub get' to fetch dependencies
+- pub-overrides: In a git worktree, re-point relative path deps via a git-ignored pubspec_overrides.yaml
 - pub-run: Run 'dart pub run <package> [args...]' - used for code generation
            (e.g. target='build_runner', args=['build', '--delete-conflicting-outputs']).
            The target parameter is REQUIRED and specifies the package to run.
@@ -102,8 +103,8 @@ Use 'working_dir' (optional) to run commands from a sub-directory of project_dir
 useful for monorepo packages (e.g. working_dir='packages/foo' for code generation).
 Git worktrees: working_dir='.worktrees/<slug>' (or '.worktrees/<slug>/<sub-dir>')
 runs inside the worktree created by the git tool; project_dir stays the main
-checkout. In a fresh worktree, run pub-get there first: analyze, test, run and
-pub-run are refused until the worktree has its own package config.''',
+checkout. In a fresh worktree, run pub-overrides then pub-get there first: analyze,
+test, run and pub-run are refused until the worktree has its own package config.''',
 
     inputSchema: ToolInputSchema(
       properties: {
@@ -126,6 +127,7 @@ pub-run are refused until the worktree has its own package config.''',
             'run',
             'format',
             'pub-get',
+            'pub-overrides',
             'pub-run',
             'get_output',
             'list_sessions',
@@ -193,6 +195,7 @@ const _validOperations = [
   'run',
   'format',
   'pub-get',
+  'pub-overrides',
   'pub-run',
   'get_output',
   'list_sessions',
@@ -326,6 +329,9 @@ Future<CallToolResult> _handleDartRunner(
           'get',
           ...?_getExtraArgs(args),
         ], allowFallback: allowFallback);
+
+      case 'pub-overrides':
+        return await pubOverridesResult(workingDir);
 
       case 'pub-run':
         final target = args['target'] as String?;

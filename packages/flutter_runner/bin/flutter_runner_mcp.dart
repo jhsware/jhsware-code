@@ -88,6 +88,7 @@ Operations:
 - run: Run 'fvm flutter run' to run the app
 - build: Run 'fvm flutter build' to build the app
 - pub-get: Run 'fvm flutter pub get' to fetch dependencies
+- pub-overrides: In a git worktree, re-point relative path deps via a git-ignored pubspec_overrides.yaml
 - pub-run: Run 'fvm flutter pub run <package> [args...]' - commonly used for code
            generation (e.g. target='build_runner', args=['build', '--delete-conflicting-outputs']).
            The target parameter is REQUIRED and specifies the package to run.
@@ -104,8 +105,8 @@ Use 'working_dir' (optional) to run commands from a sub-directory of project_dir
 useful for monorepo packages (e.g. working_dir='packages/app_core' for code generation).
 Git worktrees: working_dir='.worktrees/<slug>' (or '.worktrees/<slug>/<sub-dir>')
 runs inside the worktree created by the git tool; project_dir stays the main
-checkout. In a fresh worktree, run pub-get there first: analyze, test, run, build
-and pub-run are refused until the worktree has its own package config.''',
+checkout. In a fresh worktree, run pub-overrides then pub-get there first: analyze,
+test, run, build and pub-run are refused until the worktree has its own package config.''',
 
     inputSchema: ToolInputSchema(
       properties: {
@@ -128,6 +129,7 @@ and pub-run are refused until the worktree has its own package config.''',
             'run',
             'build',
             'pub-get',
+            'pub-overrides',
             'pub-run',
             'clean',
             'doctor',
@@ -206,6 +208,7 @@ const _validOperations = [
   'run',
   'build',
   'pub-get',
+  'pub-overrides',
   'pub-run',
   'clean',
   'doctor',
@@ -361,6 +364,9 @@ Future<CallToolResult> _handleFlutterRunner(
           'get',
           ...?_getExtraArgs(args),
         ]);
+
+      case 'pub-overrides':
+        return await pubOverridesResult(workingDir);
 
       case 'pub-run':
         final target = args['target'] as String?;
