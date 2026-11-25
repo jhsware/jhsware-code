@@ -7,8 +7,14 @@ import 'package:jhsware_code_shared_libs/shared_libs.dart';
 Future<String?> checkRobotsTxt(String url, HttpClientConfig httpConfig) async {
   try {
     final uri = Uri.parse(url);
-    final robotsTxtUrl = '${uri.scheme}://${uri.host}/robots.txt';
-    final robotsTxtUri = Uri.parse(robotsTxtUrl);
+    // Same scheme, host and explicit port as the page.
+    final robotsTxtUri = Uri(
+      scheme: uri.scheme,
+      host: uri.host,
+      port: uri.hasPort ? uri.port : null,
+      path: '/robots.txt',
+    );
+    final robotsTxtUrl = robotsTxtUri.toString();
 
     // Use single fetch for robots.txt (not critical enough to retry)
     final result = await fetchUrl(robotsTxtUri, config: httpConfig);
