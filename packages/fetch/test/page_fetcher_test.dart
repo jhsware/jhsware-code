@@ -258,14 +258,13 @@ void main() {
     test('a page of another host, with the real fetch functions', () async {
       web.page('/page', '<html><body>hello</body></html>');
       final url = '${web.origin}/page';
-      // No robots check: checkRobotsTxt drops the port of the URL.
       final page = expectFetched(
         await withCapturedStderr(
           stderrCapture,
           () => fetchPage(
             url,
             httpConfig: httpConfig,
-            checkRobots: false,
+            checkRobots: true,
             broker: client,
           ),
         ),
@@ -273,7 +272,8 @@ void main() {
       expect(page.viaBroker, isFalse);
       expect(page.result.body, contains('hello'));
       expect(broker.requests, isEmpty);
-      expect(web.requests, ['/page']);
+      // robots.txt is read on the port of the page; none there allows it.
+      expect(web.requests, ['/robots.txt', '/page']);
     });
   });
 

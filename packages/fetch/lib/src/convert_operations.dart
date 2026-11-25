@@ -449,10 +449,10 @@ String cleanMarkdown(String markdown) {
   // Remove any lingering HTML comments
   cleaned = cleaned.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
 
-  // Normalize heading spacing
-  cleaned = cleaned.replaceAll(
-    RegExp(r'^(#{1,6} .+)(?!\n)', multiLine: true),
-    r'$1\n',
+  // Normalize heading spacing: a blank line after each heading line
+  cleaned = cleaned.replaceAllMapped(
+    RegExp(r'^(#{1,6} .+)\n(?!\n)', multiLine: true),
+    (match) => '${match[1]}\n\n',
   );
 
   // Trim whitespace

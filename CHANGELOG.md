@@ -1,5 +1,13 @@
 ## Unreleased
 
+### fetch: markdown headings and robots.txt on a non-default port
+
+- `fetch-and-transform` (`html-to-markdown`, `fetch-to-markdown`) no longer mangles headings. `cleanMarkdown` called `replaceAll` with a `$1` replacement, which Dart inserts literally (`# Private` became `$1\ne`), and its pattern stopped one character short of the end of the line. It now uses `replaceAllMapped` and only adds a blank line after a heading that is directly followed by text.
+- The robots.txt check reads robots.txt from the scheme, host and explicit port of the page. Before, it dropped the port, so a page on `http://host:8080/` was checked against `http://host/robots.txt`.
+- New tests: `packages/fetch/test/convert_markdown_test.dart`, `packages/fetch/test/fetch_helpers_test.dart`.
+
+Rebuild + reinstall the fetch binary (`./build.sh build`) so `bin/jhsware-code-fetch` has this. No skill or agent changes, so no new plugin is needed.
+
 ### fetch: read private GitHub repositories through a credential broker of the host
 
 - New env var `GITHUB_BROKER_SOCK`: the path of the unix socket of a GitHub credential broker of the host (set by sysops_server for agent sessions). `fetch`, `fetch-links` and the URL operations of `fetch-and-transform` send `https` URLs of `github.com`, `www.github.com`, `raw.githubusercontent.com` and `api.github.com` (exact host, no user info, default port) to the broker first (`POST /v1/fetch`, protocol v1).
