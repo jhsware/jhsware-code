@@ -3,18 +3,9 @@ import 'package:html/dom.dart';
 import 'package:jhsware_code_shared_libs/shared_libs.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
-/// Logger for retry attempts
-void logConvertRetry(
-  int attempt,
-  int maxAttempts,
-  HttpFetchException error,
-  Duration nextDelay,
-) {
-  logWarning(
-    'convert',
-    'Retry $attempt/$maxAttempts after ${error.type.name}: waiting ${nextDelay.inMilliseconds}ms',
-  );
-}
+import 'convert_links.dart';
+import 'convert_url_operations.dart';
+import 'github_broker_client.dart';
 
 const validConvertOperations = [
   'html-to-markdown',
@@ -23,10 +14,13 @@ const validConvertOperations = [
   'html-to-links',
 ];
 
+/// Handle a `fetch-and-transform` call. With a [broker], the URL operations
+/// read GitHub URLs through the GitHub broker of the host.
 Future<CallToolResult> handleConvert(
   Map<String, dynamic> args,
-  HttpClientConfig httpConfig,
-) async {
+  HttpClientConfig httpConfig, {
+  GithubBrokerClient? broker,
+}) async {
   final operation = args['operation'] as String?;
 
   if (requireStringOneOf(operation, 'operation', validConvertOperations)
@@ -54,7 +48,13 @@ Future<CallToolResult> handleConvert(
         }
         final includeLinks = args['include-links'] as bool? ?? true;
         final includeImages = args['include-images'] as bool? ?? true;
-        return await convertUrl(url!, includeLinks, includeImages, httpConfig);
+        return await convertUrl(
+          url!,
+          includeLinks,
+          includeImages,
+          httpConfig,
+          broker: broker,
+        );
 
       case 'html-to-plaintext':
         final html = args['html'] as String?;
@@ -67,7 +67,7 @@ Future<CallToolResult> handleConvert(
         final url = args['url'] as String?;
         final html = args['html'] as String?;
         if (url != null && url.isNotEmpty) {
-          return await extractLinksFromUrl(url, httpConfig);
+          return await extractLinksFromUrl(url, httpConfig, broker: broker);
         } else if (html != null && html.isNotEmpty) {
           return textResult(extractLinks(html, null));
         }
@@ -496,124 +496,4 @@ String extractText(String html) {
       .replaceAll('&#39;', "'");
 
   return cleaned.trim();
-}
-
-/// Extract links from HTML
-String extractLinks(String html, String? baseUrl) {
-  final document = html_parser.parse(html);
-  final links = document.querySelectorAll('a[href]');
-
-  final result = <Map<String, String>>[];
-
-  for (final link in links) {
-    final href = link.attributes['href'] ?? '';
-    if (href.isEmpty) continue;
-
-    // Check if it's in a nav element
-    var isNav = false;
-    Element? parent = link.parent;
-    while (parent != null) {
-      if (parent.localName == 'nav' ||
-          parent.localName == 'header' ||
-          parent.localName == 'footer') {
-        isNav = true;
-        break;
-      }
-      parent = parent.parent;
-    }
-
-    final text = link.text.trim();
-
-    // Resolve relative URLs if baseUrl provided
-    String resolvedHref = href;
-    if (baseUrl != null &&
-        !href.startsWith('http://') &&
-        !href.startsWith('https://')) {
-      try {
-        final base = Uri.parse(baseUrl);
-        resolvedHref = base.resolve(href).toString();
-      } catch (_) {
-        // Keep original href if resolution fails
-      }
-    }
-
-    result.add({
-      'text': text,
-      'url': resolvedHref,
-      'type': isNav ? 'nav' : 'content',
-    });
-  }
-
-  // Format as readable output
-  final buffer = StringBuffer();
-  buffer.writeln('Found ${result.length} links:\n');
-
-  for (final link in result) {
-    final navIndicator = link['type'] == 'nav' ? ' [nav]' : '';
-    buffer.writeln('- ${link['text']}: ${link['url']}$navIndicator');
-  }
-
-  return buffer.toString();
-}
-
-/// Fetch URL and convert to Markdown
-Future<CallToolResult> convertUrl(
-  String url,
-  bool includeLinks,
-  bool includeImages,
-  HttpClientConfig httpConfig,
-) async {
-  try {
-    final result = await fetchUrlWithRetry(
-      Uri.parse(url),
-      config: httpConfig,
-      onRetry: logConvertRetry,
-    );
-
-    if (!result.isSuccess) {
-      return textResult(
-        'Error: Failed to fetch URL. Status: ${result.statusCode}',
-      );
-    }
-
-    final html = result.body;
-    final markdown = convertHtmlToMarkdown(html, includeLinks, includeImages);
-
-    return textResult('# Content from $url\n\n$markdown');
-  } on HttpFetchException catch (e) {
-    return textResult('Error: ${e.toUserMessage()}');
-  } catch (e, stackTrace) {
-    return errorResult('fetch-and-transform:fetch-to-markdown', e, stackTrace, {
-      'url': url,
-    });
-  }
-}
-
-/// Extract links from URL
-Future<CallToolResult> extractLinksFromUrl(
-  String url,
-  HttpClientConfig httpConfig,
-) async {
-  try {
-    final result = await fetchUrlWithRetry(
-      Uri.parse(url),
-      config: httpConfig,
-      onRetry: logConvertRetry,
-    );
-
-    if (!result.isSuccess) {
-      return textResult(
-        'Error: Failed to fetch URL. Status: ${result.statusCode}',
-      );
-    }
-
-    final html = result.body;
-    return textResult(extractLinks(html, url));
-  } on HttpFetchException catch (e) {
-    return textResult('Error: ${e.toUserMessage()}');
-  } catch (e, stackTrace) {
-    return errorResult('fetch-and-transform:html-to-links', e, stackTrace, {
-      'url': url,
-    });
-  }
 }

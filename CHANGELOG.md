@@ -1,5 +1,17 @@
 ## Unreleased
 
+### fetch: read private GitHub repositories through a credential broker of the host
+
+- New env var `GITHUB_BROKER_SOCK`: the path of the unix socket of a GitHub credential broker of the host (set by sysops_server for agent sessions). `fetch`, `fetch-links` and the URL operations of `fetch-and-transform` send `https` URLs of `github.com`, `www.github.com`, `raw.githubusercontent.com` and `api.github.com` (exact host, no user info, default port) to the broker first (`POST /v1/fetch`, protocol v1).
+- Broker content is the page (no robots.txt check, no other request); a broker error is shown and the URL is not fetched directly; `handled: false` falls back to the direct fetch. A broker that is unreachable, answers other than 200, gives invalid JSON or times out (35 s) also falls back to the direct fetch, and a 401/403/404 then adds "GitHub credentials of the host were not available for this request."
+- The fetch server never receives or stores a token; the broker adds it. The socket path is never logged or shown to the model; the startup log shows `githubBroker=on|off`. The tools take no token argument, and their descriptions say how to address private repositories and never to put a token in a URL. Without the env var nothing changes.
+- `fetch` returns non-HTML content of the broker (a README, a source file) without the "cannot be simplified to markdown" prefix.
+- The `fetch-and-transform` URL operations (`fetch-to-markdown`, `html-to-links`) now refuse a scheme other than `http` or `https`, as `fetch` does.
+- All four fetch paths go through `fetchPage` (`packages/fetch/lib/src/page_fetcher.dart`); the client is `packages/fetch/lib/src/github_broker_client.dart`. `convert_operations.dart` was split (`convert_url_operations.dart`, `convert_links.dart`).
+- New tests in `packages/fetch/test/` with a fake broker on a unix socket: the client, the page fetcher and the fetch server end to end.
+
+Rebuild + reinstall the fetch binary (`./build.sh build`, or the release build) so `bin/jhsware-code-fetch` has this. No skill or agent changes, so no new plugin is needed.
+
 ### dart-runner / flutter-runner: pub-overrides for git worktrees
 
 - New `pub-overrides` operation. With `working_dir=.worktrees/<slug>` (or `.worktrees/<slug>/<sub-dir>`) it writes a `pubspec_overrides.yaml` that re-points relative `path:` dependencies leaving the worktree (local development packages next to the repository) to the package they reach from the main checkout. Paths inside the repository are left alone.
