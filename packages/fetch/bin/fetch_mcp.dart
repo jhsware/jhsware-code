@@ -29,9 +29,12 @@ void main(List<String> arguments) async {
   // Create HTTP client config from environment
   final httpConfig = HttpClientConfig.fromEnvironment(userAgent: userAgent);
 
+  // GitHub credential broker of the host; the socket path is never logged
+  final broker = GithubBrokerClient.fromEnvironment();
+
   logInfo(
     'fetch',
-    'Server starting - userAgent=$userAgent timeout=${httpConfig.timeout.inSeconds}s maxRetries=${httpConfig.maxRetries} ignoreRobotsTxt=$ignoreRobotsTxt',
+    'Server starting - userAgent=$userAgent timeout=${httpConfig.timeout.inSeconds}s maxRetries=${httpConfig.maxRetries} ignoreRobotsTxt=$ignoreRobotsTxt githubBroker=${broker == null ? 'off' : 'on'}',
   );
 
   final server = McpServer(
@@ -70,7 +73,8 @@ Synonyms: fetch, follow, load, get''',
         ),
       },
     ),
-    callback: (args, extra) => _handleFetch(args, httpConfig, ignoreRobotsTxt),
+    callback: (args, extra) =>
+        _handleFetch(args, httpConfig, ignoreRobotsTxt, broker),
   );
 
   // Register the fetch-links tool
@@ -91,7 +95,7 @@ Synonyms: get links, find links, fetch links''',
       },
     ),
     callback: (args, extra) =>
-        _handleFetchLinks(args, httpConfig, ignoreRobotsTxt),
+        _handleFetchLinks(args, httpConfig, ignoreRobotsTxt, broker),
   );
 
   // Register the fetch-and-transform tool (merged from convert_to_md_mcp)
@@ -132,7 +136,7 @@ Operations:
         ),
       },
     ),
-    callback: (args, extra) => handleConvert(args, httpConfig),
+    callback: (args, extra) => handleConvert(args, httpConfig, broker: broker),
   );
 
   final transport = StdioServerTransport();
@@ -158,6 +162,7 @@ Future<CallToolResult> _handleFetch(
   Map<String, dynamic> args,
   HttpClientConfig httpConfig,
   bool ignoreRobotsTxt,
+  GithubBrokerClient? broker,
 ) async {
   final url = args['url'] as String?;
   final maxLength = (args['max_length'] as num?)?.toInt() ?? 5000;
@@ -168,35 +173,22 @@ Future<CallToolResult> _handleFetch(
     return error;
   }
 
-  // Validate URL
-  Uri uri;
   try {
-    uri = Uri.parse(url!);
-    if (!uri.hasScheme || (!uri.isScheme('http') && !uri.isScheme('https'))) {
-      return validationError(
-        'url',
-        'Invalid URL scheme. Must be http or https.',
-      );
-    }
-  } catch (e) {
-    return validationError('url', 'Invalid URL: $e');
-  }
-
-  // Check robots.txt (single attempt, non-critical)
-  if (!ignoreRobotsTxt) {
-    final robotsResult = await checkRobotsTxt(url, httpConfig);
-    if (robotsResult != null) {
-      return textResult(robotsResult);
-    }
-  }
-
-  // Fetch the URL with retry
-  try {
-    final result = await fetchUrlWithRetry(
-      uri,
-      config: httpConfig,
+    // Scheme check, GitHub broker, robots.txt and fetch with retry
+    final PageFetched page;
+    switch (await fetchPage(
+      url!,
+      httpConfig: httpConfig,
+      checkRobots: !ignoreRobotsTxt,
+      broker: broker,
       onRetry: _logRetry,
-    );
+    )) {
+      case PageFetchRefused(:final message):
+        return textResult(message);
+      case final PageFetched fetched:
+        page = fetched;
+    }
+    final result = page.result;
 
     if (!result.isSuccess) {
       return textResult(
@@ -206,10 +198,11 @@ Future<CallToolResult> _handleFetch(
 
     final contentType = result.contentType;
     final pageRaw = result.body;
+    // GitHub content of the broker without a content type is not HTML.
     final isHtml =
         pageRaw.toLowerCase().contains('<html') ||
         contentType.contains('text/html') ||
-        contentType.isEmpty;
+        (contentType.isEmpty && !page.viaBroker);
 
     String content;
     String resultPrefix = '';
@@ -220,8 +213,11 @@ Future<CallToolResult> _handleFetch(
       content = extractContentFromHtml(pageRaw);
     } else {
       content = pageRaw;
-      resultPrefix =
-          'Content type $contentType cannot be simplified to markdown, but here is the raw content:\n';
+      // A README or a source file of the broker is already text.
+      if (!page.viaBroker) {
+        resultPrefix =
+            'Content type $contentType cannot be simplified to markdown, but here is the raw content:\n';
+      }
     }
 
     final originalLength = content.length;
@@ -250,8 +246,6 @@ Future<CallToolResult> _handleFetch(
     }
 
     return textResult(finalContent);
-  } on HttpFetchException catch (e) {
-    return textResult('Error: ${e.toUserMessage()}');
   } catch (e, stackTrace) {
     return errorResult('fetch:fetch', e, stackTrace, {
       'url': url,
@@ -267,6 +261,7 @@ Future<CallToolResult> _handleFetchLinks(
   Map<String, dynamic> args,
   HttpClientConfig httpConfig,
   bool ignoreRobotsTxt,
+  GithubBrokerClient? broker,
 ) async {
   final url = args['url'] as String?;
 
@@ -274,35 +269,22 @@ Future<CallToolResult> _handleFetchLinks(
     return error;
   }
 
-  // Validate URL
-  Uri uri;
   try {
-    uri = Uri.parse(url!);
-    if (!uri.hasScheme || (!uri.isScheme('http') && !uri.isScheme('https'))) {
-      return validationError(
-        'url',
-        'Invalid URL scheme. Must be http or https.',
-      );
-    }
-  } catch (e) {
-    return validationError('url', 'Invalid URL: $e');
-  }
-
-  // Check robots.txt (single attempt, non-critical)
-  if (!ignoreRobotsTxt) {
-    final robotsResult = await checkRobotsTxt(url, httpConfig);
-    if (robotsResult != null) {
-      return textResult(robotsResult);
-    }
-  }
-
-  // Fetch the URL with retry
-  try {
-    final result = await fetchUrlWithRetry(
-      uri,
-      config: httpConfig,
+    // Scheme check, GitHub broker, robots.txt and fetch with retry
+    final PageFetched page;
+    switch (await fetchPage(
+      url!,
+      httpConfig: httpConfig,
+      checkRobots: !ignoreRobotsTxt,
+      broker: broker,
       onRetry: _logRetry,
-    );
+    )) {
+      case PageFetchRefused(:final message):
+        return textResult(message);
+      case final PageFetched fetched:
+        page = fetched;
+    }
+    final result = page.result;
 
     if (!result.isSuccess) {
       return textResult(
@@ -331,8 +313,6 @@ Future<CallToolResult> _handleFetchLinks(
         .toList();
 
     return textResult('Links of $url:\n${prettyLinks.join('\n')}');
-  } on HttpFetchException catch (e) {
-    return textResult('Error: ${e.toUserMessage()}');
   } catch (e, stackTrace) {
     return errorResult('fetch:fetch-links', e, stackTrace, {'url': url});
   }

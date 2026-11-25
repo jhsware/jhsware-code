@@ -3,6 +3,8 @@ import 'package:mcp_dart/mcp_dart.dart';
 
 import 'convert_links.dart';
 import 'convert_operations.dart';
+import 'github_broker_client.dart';
+import 'page_fetcher.dart';
 
 /// Logger for retry attempts
 void logConvertRetry(
@@ -22,14 +24,24 @@ Future<CallToolResult> convertUrl(
   String url,
   bool includeLinks,
   bool includeImages,
-  HttpClientConfig httpConfig,
-) async {
+  HttpClientConfig httpConfig, {
+  GithubBrokerClient? broker,
+}) async {
   try {
-    final result = await fetchUrlWithRetry(
-      Uri.parse(url),
-      config: httpConfig,
+    final PageFetched page;
+    switch (await fetchPage(
+      url,
+      httpConfig: httpConfig,
+      checkRobots: false,
+      broker: broker,
       onRetry: logConvertRetry,
-    );
+    )) {
+      case PageFetchRefused(:final message):
+        return textResult(message);
+      case final PageFetched fetched:
+        page = fetched;
+    }
+    final result = page.result;
 
     if (!result.isSuccess) {
       return textResult(
@@ -41,8 +53,6 @@ Future<CallToolResult> convertUrl(
     final markdown = convertHtmlToMarkdown(html, includeLinks, includeImages);
 
     return textResult('# Content from $url\n\n$markdown');
-  } on HttpFetchException catch (e) {
-    return textResult('Error: ${e.toUserMessage()}');
   } catch (e, stackTrace) {
     return errorResult('fetch-and-transform:fetch-to-markdown', e, stackTrace, {
       'url': url,
@@ -53,14 +63,24 @@ Future<CallToolResult> convertUrl(
 /// Extract links from URL
 Future<CallToolResult> extractLinksFromUrl(
   String url,
-  HttpClientConfig httpConfig,
-) async {
+  HttpClientConfig httpConfig, {
+  GithubBrokerClient? broker,
+}) async {
   try {
-    final result = await fetchUrlWithRetry(
-      Uri.parse(url),
-      config: httpConfig,
+    final PageFetched page;
+    switch (await fetchPage(
+      url,
+      httpConfig: httpConfig,
+      checkRobots: false,
+      broker: broker,
       onRetry: logConvertRetry,
-    );
+    )) {
+      case PageFetchRefused(:final message):
+        return textResult(message);
+      case final PageFetched fetched:
+        page = fetched;
+    }
+    final result = page.result;
 
     if (!result.isSuccess) {
       return textResult(
@@ -70,8 +90,6 @@ Future<CallToolResult> extractLinksFromUrl(
 
     final html = result.body;
     return textResult(extractLinks(html, url));
-  } on HttpFetchException catch (e) {
-    return textResult('Error: ${e.toUserMessage()}');
   } catch (e, stackTrace) {
     return errorResult('fetch-and-transform:html-to-links', e, stackTrace, {
       'url': url,

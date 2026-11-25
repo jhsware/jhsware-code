@@ -5,6 +5,7 @@ import 'package:mcp_dart/mcp_dart.dart';
 
 import 'convert_links.dart';
 import 'convert_url_operations.dart';
+import 'github_broker_client.dart';
 
 const validConvertOperations = [
   'html-to-markdown',
@@ -13,10 +14,13 @@ const validConvertOperations = [
   'html-to-links',
 ];
 
+/// Handle a `fetch-and-transform` call. With a [broker], the URL operations
+/// read GitHub URLs through the GitHub broker of the host.
 Future<CallToolResult> handleConvert(
   Map<String, dynamic> args,
-  HttpClientConfig httpConfig,
-) async {
+  HttpClientConfig httpConfig, {
+  GithubBrokerClient? broker,
+}) async {
   final operation = args['operation'] as String?;
 
   if (requireStringOneOf(operation, 'operation', validConvertOperations)
@@ -44,7 +48,13 @@ Future<CallToolResult> handleConvert(
         }
         final includeLinks = args['include-links'] as bool? ?? true;
         final includeImages = args['include-images'] as bool? ?? true;
-        return await convertUrl(url!, includeLinks, includeImages, httpConfig);
+        return await convertUrl(
+          url!,
+          includeLinks,
+          includeImages,
+          httpConfig,
+          broker: broker,
+        );
 
       case 'html-to-plaintext':
         final html = args['html'] as String?;
@@ -57,7 +67,7 @@ Future<CallToolResult> handleConvert(
         final url = args['url'] as String?;
         final html = args['html'] as String?;
         if (url != null && url.isNotEmpty) {
-          return await extractLinksFromUrl(url, httpConfig);
+          return await extractLinksFromUrl(url, httpConfig, broker: broker);
         } else if (html != null && html.isNotEmpty) {
           return textResult(extractLinks(html, null));
         }
