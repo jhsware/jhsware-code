@@ -169,6 +169,14 @@ Package `jhsware_code_fetch`, tools `fetch`, `fetch-links`, `fetch-and-transform
 - `fetch-links` - Extract links from a URL
 - `fetch-and-transform` - Fetch and convert HTML content
 
+**Private GitHub repositories.** When the env var `GITHUB_BROKER_SOCK` is set (by sysops_server for agent sessions), it holds the path of the unix socket of a credential broker of the host. The fetch server then sends GitHub URLs to the broker first:
+
+- Only `https` URLs of exactly `github.com`, `www.github.com`, `raw.githubusercontent.com` or `api.github.com` go to the broker (protocol v1: `POST /v1/fetch` with `{"url": "..."}` over the socket).
+- The broker answers `handled: false` (the URL is fetched directly, without credentials), the GitHub content (used as the page; no robots.txt check, no other request), or an error (shown to the model; no direct fetch).
+- When the broker cannot be reached or gives an invalid answer, the URL is fetched directly; a 401, 403 or 404 then says that GitHub credentials of the host were not available.
+
+The fetch server never receives or stores a token: the broker makes the GitHub request and adds the token itself, and the socket path is never logged or shown to the model. Without `GITHUB_BROKER_SOCK` nothing changes. The `fetch-and-transform` URL operations refuse a scheme other than `http` or `https`, as `fetch` does.
+
 ### 8. Apple Mail MCP (`packages/apple_mail_mcp/bin/apple_mail_mcp.dart`)
 Package `jhsware_code_apple_mail`, tool `apple-mail`. Read-only Apple Mail operations for listing, searching, and exporting emails (macOS only).
 

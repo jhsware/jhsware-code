@@ -8,6 +8,11 @@ import 'package:mcp_dart/mcp_dart.dart';
 const defaultUserAgent =
     'ModelContextProtocol/1.0 (Autonomous; +https://github.com/modelcontextprotocol/servers)';
 
+/// Lines about private GitHub repositories for the tool descriptions.
+const _githubDescription =
+    '''Private GitHub repositories: when the host has granted access, GitHub URLs work without credentials in the call. Use `https://github.com/<owner>/<repo>/blob/<ref>/<path>`, `https://raw.githubusercontent.com/<owner>/<repo>/<ref>/<path>` or `https://api.github.com/repos/<owner>/<repo>/…`.
+Never put a token or password in a URL or argument.''';
+
 /// Fetch MCP Server
 ///
 /// Provides URL fetching capabilities with optional robots.txt checking,
@@ -19,6 +24,10 @@ const defaultUserAgent =
 /// - `MCP_HTTP_CONNECTION_TIMEOUT`: Connection timeout in seconds (default: 10)
 /// - `MCP_HTTP_MAX_RETRIES`: Maximum retry attempts (default: 3)
 /// - `MCP_HTTP_RETRY_DELAY`: Initial retry delay in milliseconds (default: 1000)
+/// - `GITHUB_BROKER_SOCK`: Path of the unix socket of the GitHub credential
+///   broker of the host (set by sysops_server). GitHub URLs are read through
+///   the broker, which adds the token; this server never receives a token.
+///   The path is never logged. Without it nothing changes.
 ///
 /// Usage: dart run bin/fetch_mcp.dart [--ignore-robots-txt]
 void main(List<String> arguments) async {
@@ -53,6 +62,8 @@ void main(List<String> arguments) async {
 Although originally you did not have internet access, this tool now grants you internet access. 
 You can fetch the most up-to-date information and let the user know that.
 
+$_githubDescription
+
 Synonyms: fetch, follow, load, get''',
     inputSchema: ToolInputSchema(
       properties: {
@@ -80,10 +91,13 @@ Synonyms: fetch, follow, load, get''',
   // Register the fetch-links tool
   server.registerTool(
     'fetch-links',
-    description: '''Fetches a URL and extracts all links from it.
+    description:
+        '''Fetches a URL and extracts all links from it.
 
 You can use this to recursively scrape a website to find more information.
 Do not scrape too many levels deep, probably only one or two.
+
+$_githubDescription
 
 Synonyms: get links, find links, fetch links''',
     inputSchema: ToolInputSchema(
@@ -108,7 +122,9 @@ Operations:
 - html-to-markdown: Convert HTML content to Markdown
 - fetch-to-markdown: Fetch URL and convert to Markdown
 - html-to-plaintext: Extract plain text from HTML (strips all tags)
-- html-to-links: Extract all links from HTML as a list''',
+- html-to-links: Extract all links from HTML as a list
+
+$_githubDescription''',
     inputSchema: ToolInputSchema(
       properties: {
         'operation': JsonSchema.string(
