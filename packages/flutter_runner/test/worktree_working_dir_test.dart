@@ -116,4 +116,16 @@ void main() {
       expect(sessions, contains('"sessions"'));
     },
   );
+
+  test('gen-l10n is a registered operation', () async {
+    // The worktree-alias refusal runs after operation validation, so
+    // reaching it proves gen-l10n is accepted without needing a Flutter SDK.
+    final refused = await callRunner({
+      'project_dir': worktree,
+      'operation': 'gen-l10n',
+    });
+    expect(refused, startsWith('Error: '));
+    expect(refused, isNot(contains('Invalid operation')));
+    expect(refused, contains('working_dir=".worktrees/feat-x"'));
+  });
 }
