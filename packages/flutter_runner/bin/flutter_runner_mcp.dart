@@ -92,6 +92,8 @@ Operations:
 - pub-run: Run 'fvm flutter pub run <package> [args...]' - commonly used for code
            generation (e.g. target='build_runner', args=['build', '--delete-conflicting-outputs']).
            The target parameter is REQUIRED and specifies the package to run.
+- gen-l10n: Run 'fvm flutter gen-l10n' to generate localization files from ARB
+            files (configured by l10n.yaml). Pass flags such as '--arb-dir' via args.
 - clean: Run 'fvm flutter clean' to clean build artifacts
 - doctor: Run 'fvm flutter doctor' to check Flutter installation
 - get_output: Get output chunks from a running or completed session
@@ -131,6 +133,7 @@ test, run, build and pub-run are refused until the worktree has its own package 
             'pub-get',
             'pub-overrides',
             'pub-run',
+            'gen-l10n',
             'clean',
             'doctor',
             'get_output',
@@ -210,6 +213,7 @@ const _validOperations = [
   'pub-get',
   'pub-overrides',
   'pub-run',
+  'gen-l10n',
   'clean',
   'doctor',
   'get_output',
@@ -385,6 +389,12 @@ Future<CallToolResult> _handleFlutterRunner(
       case 'clean':
         return await runFlutterCommandSync(workingDir, useFvm, [
           'clean',
+          ...?_getExtraArgs(args),
+        ]);
+
+      case 'gen-l10n':
+        return await runFlutterCommandSync(workingDir, useFvm, [
+          'gen-l10n',
           ...?_getExtraArgs(args),
         ]);
 
