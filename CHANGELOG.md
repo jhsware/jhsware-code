@@ -1,5 +1,13 @@
 ## Unreleased
 
+### flutter-runner: gen-l10n for localization files
+
+- New `gen-l10n` operation: runs `[fvm] flutter gen-l10n [args...]` so an agent can generate localization files from the ARB files configured by `l10n.yaml`. Extra flags (`--arb-dir`, `--output-dir`, …) go in `args`; `working_dir` works as for the other operations. It runs synchronously, like `pub-get`, and is not refused by the worktree package-config guard (it reads `l10n.yaml` and the ARB files, not the package config).
+- dart-runner is unchanged: there is no `dart gen-l10n` (it needs the Flutter SDK). Pure Dart projects using `intl_utils` already work through `run` with `target="intl_utils:generate"`.
+- New test in `packages/flutter_runner/test/worktree_working_dir_test.dart`.
+
+Rebuild + reinstall the flutter-runner binary (`./build.sh build`). `agents/runner-agent.md` changed, so a new plugin must be built.
+
 ### fetch: markdown headings and robots.txt on a non-default port
 
 - `fetch-and-transform` (`html-to-markdown`, `fetch-to-markdown`) no longer mangles headings. `cleanMarkdown` called `replaceAll` with a `$1` replacement, which Dart inserts literally (`# Private` became `$1\ne`), and its pattern stopped one character short of the end of the line. It now uses `replaceAllMapped` and only adds a blank line after a heading that is directly followed by text.
