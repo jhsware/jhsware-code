@@ -2,52 +2,26 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:jhsware_code_architect/architect_mcp.dart';
-import 'package:mcp_dart/mcp_dart.dart';
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'fake_architect.dart';
 
-String _text(CallToolResult r) => (r.content.first as TextContent).text;
-
 /// The error lines of external-architect-mcp §5, connection failures and
 /// retries, against the in-process fake architect_server.
 void main() {
-  late Directory tmp;
+  late ToolFixture f;
   late String project;
   late FakeArchitect fake;
-  late ArchitectApiClient client;
-  late ArchitectConfig config;
 
   setUp(() async {
-    tmp = Directory.systemTemp.createTempSync('architect_errors_');
-    project = p.join(tmp.path, 'billing_service');
-    Directory(project).createSync();
-    fake = await FakeArchitect.start();
-    config = ArchitectConfig.parse(
-      ['--project-dir=$project', '--server-url=${fake.url}', '--token=tok'],
-      env: {'HOME': tmp.path},
-    );
-    client = ArchitectApiClient(
-      baseUrl: fake.url,
-      client: http.Client(),
-      token: 'tok',
-    );
+    f = await ToolFixture.start('architect_errors_');
+    (project, fake) = (f.project, f.fake);
   });
 
-  tearDown(() async {
-    client.close();
-    await fake.close();
-    tmp.deleteSync(recursive: true);
-  });
+  tearDown(() => f.close());
 
-  Future<String> callOp(String op, [Map<String, dynamic>? more]) async => _text(
-    await dispatchArchitect(
-      {'operation': op, 'project_dir': project, ...?more},
-      client,
-      config,
-    ),
-  );
+  Future<String> callOp(String op, [Map<String, dynamic>? more]) =>
+      f.callOp(op, more);
 
   const message = {'category': 'gap', 'subject': 's', 'body': 'b'};
 
@@ -238,11 +212,12 @@ void main() {
       await closed.close(force: true);
       final down = ArchitectApiClient(baseUrl: url, client: http.Client());
       addTearDown(down.close);
-      final downConfig = ArchitectConfig.parse(
-        ['--project-dir=$project', '--server-url=$url', '--token=tok'],
-        env: {'HOME': tmp.path},
-      );
-      final text = _text(
+      final downConfig = f.parseConfig([
+        '--project-dir=$project',
+        '--server-url=$url',
+        '--token=tok',
+      ]);
+      final text = textOf(
         await dispatchArchitect(
           {'operation': 'get-brief', 'project_dir': project},
           down,
@@ -292,11 +267,11 @@ void main() {
       addTearDown(slow.close);
       fake.answer('GET', '/ext/v1/projects/-/brief', FakeAnswer.text('b'));
       fake.delay = const Duration(seconds: 1);
-      final text = _text(
+      final text = textOf(
         await dispatchArchitect(
           {'operation': 'get-brief', 'project_dir': project},
           slow,
-          config,
+          f.config,
         ),
       );
       expect(text, 'Error: Architect is not reachable at ${fake.url}.');

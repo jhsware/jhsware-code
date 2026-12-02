@@ -2,6 +2,68 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
+import 'package:jhsware_code_architect/architect_mcp.dart';
+import 'package:mcp_dart/mcp_dart.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+/// The text of a tool result.
+String textOf(CallToolResult r) => (r.content.first as TextContent).text;
+
+/// What each dispatchArchitect test needs: a project folder, the fake
+/// server, a client, and a configured [config] (HOME is the temporary
+/// folder, so no real `~/.architect` CA is picked up).
+class ToolFixture {
+  ToolFixture._(this.tmp, this.project, this.fake, this.client) {
+    config = parseConfig([
+      '--project-dir=$project',
+      '--server-url=${fake.url}',
+      '--token=tok',
+    ]);
+  }
+
+  static Future<ToolFixture> start(String prefix) async {
+    final tmp = Directory.systemTemp.createTempSync(prefix);
+    final project = p.join(tmp.path, 'billing_service');
+    Directory(project).createSync();
+    final fake = await FakeArchitect.start();
+    final client = ArchitectApiClient(
+      baseUrl: fake.url,
+      client: http.Client(),
+      token: 'tok',
+    );
+    return ToolFixture._(tmp, project, fake, client);
+  }
+
+  final Directory tmp;
+  final String project;
+  final FakeArchitect fake;
+  final ArchitectApiClient client;
+  late ArchitectConfig config;
+
+  ArchitectConfig parseConfig(List<String> args) =>
+      ArchitectConfig.parse(args, env: {'HOME': tmp.path});
+
+  Future<String> call(Map<String, dynamic> args) async =>
+      textOf(await dispatchArchitect(args, client, config));
+
+  Future<String> callOp(String op, [Map<String, dynamic>? more]) =>
+      call({'operation': op, 'project_dir': project, ...?more});
+
+  /// The one request the fake received.
+  RecordedRequest only() {
+    expect(fake.requests, hasLength(1));
+    return fake.requests.single;
+  }
+
+  Future<void> close() async {
+    client.close();
+    await fake.close();
+    tmp.deleteSync(recursive: true);
+  }
+}
+
 /// One request the fake received.
 class RecordedRequest {
   RecordedRequest({
