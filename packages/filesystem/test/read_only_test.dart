@@ -213,6 +213,15 @@ void main() {
     });
   });
 
+  test('--help documents --read-only', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'bin/filesystem_mcp.dart',
+      '--help',
+    ]);
+    expect(result.exitCode, 0);
+    expect(result.stderr, contains('--read-only'));
+  });
+
   group('without --read-only', () {
     late Process server;
     late McpStdioTestClient client;

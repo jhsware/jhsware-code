@@ -129,17 +129,16 @@ Future<CallToolResult> _handleFileSystem(
   final operation = args['operation'] as String?;
   final path = args['path'] as String? ?? '.';
 
-  // Defence in depth: a read-only server does not list the writing
-  // operations, and refuses them here should a client send one anyway.
-  if (serverArgs.readOnly &&
-      operation != null &&
-      !filesystemReadOnlyOperations.contains(operation)) {
-    return validationError(
-      'operation',
-      'Operation "$operation" is not available: this server was started '
-          'with --read-only. Available: '
-          '${filesystemReadOnlyOperations.join(', ')}',
-    );
+  // A read-only server refuses the writing operations before dispatch.
+  if (serverArgs.readOnly) {
+    if (operationNotRegisteredError(
+          operation,
+          filesystemReadOnlyOperations,
+          startedWith: '--read-only',
+        )
+        case final error?) {
+      return error;
+    }
   }
 
   if (requireStringOneOf(operation, 'operation', filesystemValidOperations)

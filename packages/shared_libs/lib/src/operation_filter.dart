@@ -1,3 +1,13 @@
+import 'package:mcp_dart/mcp_dart.dart';
+
+import 'result_helpers.dart';
+
+/// The runners' session operations. With `--operations=<list>` dart-runner
+/// and flutter-runner always register them beside the listed operations,
+/// because `analyze` and `test` answer with a `session_id` whose output is
+/// read with `get_output`.
+const runnerSessionOperations = ['get_output', 'list_sessions', 'cancel'];
+
 /// Work out which operations an MCP tool registers, from its start-up flags.
 ///
 /// - Neither flag: every operation in [all].
@@ -35,4 +45,24 @@ List<String> registeredOperations({
     }
     return true;
   }).toList();
+}
+
+/// Validation error when [operation] is not one of the [registered]
+/// operations of a server started with [startedWith] (`--read-only`,
+/// `--operations`), or null when it is (or no operation was given).
+///
+/// Defence in depth: such a server does not list the operation, and the
+/// MCP layer refuses one outside the schema enum; this refuses it should a
+/// client send one anyway. Call it only when the flag was given.
+CallToolResult? operationNotRegisteredError(
+  String? operation,
+  List<String> registered, {
+  required String startedWith,
+}) {
+  if (operation == null || registered.contains(operation)) return null;
+  return validationError(
+    'operation',
+    'Operation "$operation" is not available: this server was started '
+        'with $startedWith. Available: ${registered.join(', ')}',
+  );
 }

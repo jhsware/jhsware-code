@@ -1,3 +1,4 @@
+import 'package:mcp_dart/mcp_dart.dart';
 import 'package:test/test.dart';
 import 'package:jhsware_code_shared_libs/shared_libs.dart';
 
@@ -90,6 +91,41 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('runnerSessionOperations', () {
+    test('are get_output, list_sessions and cancel', () {
+      expect(runnerSessionOperations, ['get_output', 'list_sessions', 'cancel']);
+    });
+  });
+
+  group('operationNotRegisteredError', () {
+    String text(CallToolResult result) =>
+        (result.content.first as TextContent).text;
+
+    test('null for a registered operation or none', () {
+      expect(
+        operationNotRegisteredError('a', const ['a'], startedWith: '--x'),
+        isNull,
+      );
+      expect(
+        operationNotRegisteredError(null, const ['a'], startedWith: '--x'),
+        isNull,
+      );
+    });
+
+    test('names the operation, the flag and what is available', () {
+      final error = operationNotRegisteredError(
+        'commit',
+        const ['status', 'log'],
+        startedWith: '--read-only',
+      );
+      expect(error, isNotNull);
+      expect(text(error!), startsWith('Error: '));
+      expect(text(error), contains('"commit"'));
+      expect(text(error), contains('--read-only'));
+      expect(text(error), contains('Available: status, log'));
     });
   });
 }

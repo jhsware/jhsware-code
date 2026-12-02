@@ -19,6 +19,20 @@ void main(List<String> arguments) async {
     exit(0);
   }
 
+  // --operations=<list>: register only those operations, and always the
+  // session operations that read their results. An unknown name is a
+  // start-up error, never a silently dropped operation.
+  final List<String> operations;
+  try {
+    operations = registeredOperations(
+      all: dartValidOperations,
+      only: serverArgs.operations,
+      alwaysRegistered: runnerSessionOperations,
+    );
+  } on ArgumentError catch (e) {
+    stderr.writeln('Error: --operations: ${e.message}');
+    exit(1);
+  }
   // Validate required arguments
   if (serverArgs.projectDirs.isEmpty) {
     stderr.writeln('Error: at least one --project-dir is required');
@@ -76,14 +90,16 @@ void main(List<String> arguments) async {
     ),
   );
 
-  // Register the dart-runner tool
-  const operations = dartValidOperations;
+  // Register the dart-runner tool with the operations this server serves.
   server.registerTool(
     'dart-runner',
-    description: dartToolDescriptionFor(operations),
+    description: dartToolDescriptionFor(
+      operations,
+      restricted: serverArgs.operations != null,
+    ),
     inputSchema: dartToolInputSchemaFor(operations),
     callback: (args, extra) =>
-        _handleDartRunner(args, extra, serverArgs, sessionManager),
+        _handleDartRunner(args, extra, serverArgs, sessionManager, operations),
   );
 
   final transport = StdioServerTransport();
@@ -93,7 +109,8 @@ void main(List<String> arguments) async {
 
 void _printUsage() {
   stderr.writeln(
-    'Usage: dart_runner_mcp --project-dir=PATH1 [--project-dir=PATH2 ...]',
+    'Usage: dart_runner_mcp --project-dir=PATH1 [--project-dir=PATH2 ...] '
+    '[--operations=a,b,c]',
   );
   stderr.writeln('');
   stderr.writeln('Options:');
@@ -108,6 +125,18 @@ void _printUsage() {
   );
   stderr.writeln(
     '                                 fall back to the system dart instead of erroring.',
+  );
+  stderr.writeln(
+    '  --operations=a,b,c             Register only these operations, plus '
+    'get_output,',
+  );
+  stderr.writeln(
+    '                                 list_sessions and cancel (e.g. '
+    '--operations=pub-get,analyze,test).',
+  );
+  stderr.writeln(
+    '                                 An unknown name exits with code 1. '
+    'Valid: ${dartValidOperations.join(', ')}',
   );
   stderr.writeln('  --help, -h                     Show this help message');
 }
@@ -125,6 +154,7 @@ Future<CallToolResult> _handleDartRunner(
   RequestHandlerExtra extra,
   ServerArguments serverArgs,
   SessionManager sessionManager,
+  List<String> operations,
 ) async {
   // Validate project_dir is present and valid. Worktree aliases are
   // accepted: the caller may pass the repository dir when its provisioned
@@ -145,6 +175,16 @@ Future<CallToolResult> _handleDartRunner(
   }
 
   final operation = args['operation'] as String?;
+  if (serverArgs.operations != null) {
+    if (operationNotRegisteredError(
+          operation,
+          operations,
+          startedWith: '--operations',
+        )
+        case final error?) {
+      return error;
+    }
+  }
   if (requireStringOneOf(operation, 'operation', dartValidOperations)
       case final error?) {
     return error;

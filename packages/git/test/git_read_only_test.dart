@@ -280,6 +280,15 @@ void main() {
     });
   });
 
+  test('--help documents --read-only', () async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      'bin/git_mcp.dart',
+      '--help',
+    ]);
+    expect(result.exitCode, 0);
+    expect(result.stderr, contains('--read-only'));
+  });
+
   group('git_mcp without --read-only', () {
     late Directory tmp;
     late Process server;
