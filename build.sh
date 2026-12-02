@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
 # All MCP server bin entrypoints
-BINARIES="filesystem_mcp fetch_mcp dart_runner_mcp flutter_runner_mcp git_mcp planner_mcp code_index_mcp apple_mail_mcp"
+BINARIES="filesystem_mcp fetch_mcp dart_runner_mcp flutter_runner_mcp git_mcp planner_mcp code_index_mcp apple_mail_mcp architect_mcp"
 
 # Get package directory for a bin entrypoint
 get_package_dir() {
@@ -18,6 +18,7 @@ get_package_dir() {
     planner_mcp) echo "planner" ;;
     code_index_mcp) echo "code_index" ;;
     apple_mail_mcp) echo "apple_mail_mcp" ;;
+    architect_mcp) echo "architect" ;;
     *) echo "$1" ;;
   esac
 }

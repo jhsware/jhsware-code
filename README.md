@@ -180,6 +180,14 @@ The fetch server never receives or stores a token: the broker makes the GitHub r
 ### 8. Apple Mail MCP (`packages/apple_mail_mcp/bin/apple_mail_mcp.dart`)
 Package `jhsware_code_apple_mail`, tool `apple-mail`. Read-only Apple Mail operations for listing, searching, and exporting emails (macOS only).
 
+### 9. Architect MCP (`packages/architect/bin/architect_mcp.dart`)
+Package `jhsware_code_architect`, tool `architect`, binary `jhsware-code-architect`, server key `jhsware_code_architect` (tool id `mcp__jhsware_code_architect__architect`). A **client** of an **architect_server**: it reads what is published about a project and sends messages to the architect's inbox, and can change nothing in Architect (see [Architect server connection](#architect-server-connection) and [packages/architect/README.md](packages/architect/README.md)). Operations:
+- Read: `get-brief`, `get-project`, `list-documents`, `get-document`, `list-targets`, `get-target`
+- Write one thing: `send-message`; then `message-status`
+- `list-projects` (no `project_dir` needed)
+
+The project is sent to the server as its folder (`?dir=`); a git worktree path resolves to the main checkout.
+
 ## CLI Arguments
 
 All MCP servers share a common CLI argument format:
@@ -249,6 +257,26 @@ Issue a service token on the planner_server host (printed once):
 planner_server token issue --name <label> --kind mcp [--owner you@example.com]
 ```
 
+### Architect server connection
+
+The `architect` server is a client for an **architect_server** (`/ext/v1`).
+It starts without a token too, and then answers every operation with one
+"not configured" line, so a missing Architect never stops a session.
+
+- `--server-url=URL` - architect_server base URL (default `https://localhost:9470`)
+- `--token=TOKEN` - `mcp` token; prefer the environment (`env` of the MCP config)
+- `--ca-cert=PATH` - trust this CA (default `~/.architect/public/ca.crt` when it exists)
+- `--insecure` - skip TLS verification (development only)
+
+Environment fallbacks: `ARCHITECT_SERVER_URL`, `ARCHITECT_SERVER_TOKEN`,
+`ARCHITECT_SERVER_CA_CERT`, `ARCHITECT_SERVER_INSECURE=true`. Unlike the other
+servers, **any unknown argument is an error**. Issue a token on the
+architect_server host (printed once):
+
+```bash
+architect_server token issue --name "claude-code on <host>" --owner <email>
+```
+
 ### Project Configuration
 Each project directory can contain a `jhsware_code.yaml` configuration file that specifies allowed paths per tool:
 
@@ -305,6 +333,23 @@ export PLANNER_SERVER_TOKEN=...     # issued on the planner_server host
 `--planner-data-root` is for the code-index server; the planner server reads
 `--server-url` / `--planner-token` (or `PLANNER_SERVER_URL` / `PLANNER_SERVER_TOKEN`).
 Run `./claude.sh --help` for CA-pinning and mTLS options.
+
+The `architect` server has its own options, since `--server-url` and
+`--ca-cert` are Planner's. Its token goes only into the server's `env` block,
+and `claude.sh` redacts it when it prints the config:
+
+```bash
+export ARCHITECT_SERVER_TOKEN=...   # architect_server token issue ...
+
+./claude.sh architect,fs \
+  --project-dir=/path/to/project \
+  --architect-server-url=https://localhost:9470 \
+  --architect-ca-cert="$HOME/.architect/public/ca.crt"
+```
+
+`--architect-token=` works too, as do `ARCHITECT_SERVER_URL` and
+`ARCHITECT_SERVER_CA_CERT`. Without a token, `claude.sh` warns, and the tool
+answers every operation with "not configured".
 
 ## Building binaries
 

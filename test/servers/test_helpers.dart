@@ -10,6 +10,7 @@ const serverScripts = [
   'packages/git/bin/git_mcp.dart',
   'packages/planner/bin/planner_mcp.dart',
   'packages/code_index/bin/code_index_mcp.dart',
+  'packages/architect/bin/architect_mcp.dart',
 ];
 
 /// Compiles a Dart script to kernel format (.dill) for faster execution.
