@@ -193,6 +193,19 @@ void main() {
       expect(out, isNot(contains('secret.txt')));
     });
 
+    test('search-text takes an option-like pattern as a pattern', () async {
+      // As an option, -f would read patterns from a file outside the
+      // project (here "needle", which matches project files); as a
+      // pattern it matches nothing.
+      final patterns = p.join(outside, 'patterns.txt');
+      File(patterns).writeAsStringSync('needle\n');
+      final text = await call('search-text', {
+        'path': '.',
+        'pattern': '-f$patterns',
+      });
+      expect(text, '[]');
+    });
+
     test('search-text finds dot-paths, never .git or links out', () async {
       final text = await call('search-text', {
         'path': '.',

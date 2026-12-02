@@ -207,7 +207,7 @@ Both flags are off by default; without them every tool behaves as before. They m
 
 - Registers only `list-content`, `read-file`, `read-files` and `search-text`. The description and schema name nothing else, and any other operation is refused.
 - Dot-paths are readable (`.github/workflows/ci.yml`, `.gitlab-ci.yml`, a committed `.env`), except `.git` and `.worktrees` at any depth. There is no `.worktrees/<slug>/...` addressing.
-- Every path is resolved on disk, symbolic links included. A path whose real location is outside the project folder or the allowed paths of `jhsware_code.yaml`, one that resolves into `.git` or `.worktrees`, and a broken link are refused ("links outside the project are not followed"). `list-content` lists links without descending into them (`<path> -- type: link (not followed: ...)` for one that leads out); `search-text` drops matches reached through a link out.
+- Every path is resolved on disk, symbolic links included. A path whose real location is outside the project folder or the allowed paths of `jhsware_code.yaml`, one that resolves into `.git` or `.worktrees`, and a broken link are refused ("links outside the project are not followed"). `list-content` lists links without descending into them (`<path> -- type: link (not followed: ...)` for one that leads out); `search-text` drops matches reached through a link out, and passes its `pattern` to grep with `-e`, so a pattern is never read as an option.
 
 **`jhsware-code-git --read-only`**
 

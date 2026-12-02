@@ -278,6 +278,9 @@ class FileReadOperations {
       // Read-only mode walks dot-folders, but never .git.
       if (readOnly) '--exclude-dir=.git',
       if (!caseSensitive) '-i',
+      // Read-only mode: the pattern is always a pattern, never an option
+      // (such as -f <file outside the project> or -R).
+      if (readOnly) '-e',
       pattern,
       resolved.absolutePath,
     ];
