@@ -3,48 +3,86 @@ import 'package:mcp_dart/mcp_dart.dart';
 // Definition of the `git` MCP tool: description, input schema, operation
 // list and the allowed arguments per operation. New operations are added
 // here (description line, schema properties, allowed args) and dispatched
-// in bin/git_mcp.dart.
+// in bin/git_mcp.dart. The description and the schema are built for the
+// operations a server registers, so a server started with --read-only
+// lists only its reading operations.
 
-/// Description of the `git` tool shown to MCP clients.
-const gitToolDescription =
-    '''Git version control operations with SSH/GPG signing support.
+const _gitOperationLines = {
+  'status': 'Show working tree status',
+  'branch-create': 'Create a new branch and switch to it',
+  'branch-list': 'List all branches',
+  'branch-switch': 'Switch to a branch',
+  'merge': 'Merge a branch into current branch',
+  'add':
+      'Stage files for commit (supports untracked files, use all=true for all changes)',
+  'unstage':
+      'Unstage files, keeping working tree changes (use all=true for all staged files)',
+  'commit': 'Commit staged changes (supports SSH and GPG signing)',
+  'stash': 'Stash current changes (use include_untracked=true for new files)',
+  'stash-list': 'List all stashes',
+  'stash-apply': 'Apply a stash',
+  'stash-pop': 'Apply and remove a stash',
+  'tag-create': 'Create a new tag',
+  'tag-list': 'List all tags',
+  'remote-list': 'List remotes with their fetch/push URLs',
+  'worktree-list':
+      'List worktrees with branch, HEAD and main/locked/prunable/broken/dirty flags (broken: git cannot run in that worktree; the listing explains how to fix it)',
+  'worktree-create':
+      "Create (or reuse) a worktree for a branch at <repo>/.worktrees/<branch-slug> (new branch from 'from', default HEAD)",
+  'worktree-merge':
+      'Merge a worktree branch into the base checked out in the main checkout: first merges the base into the branch inside the worktree (conflicts stay there), then a --no-ff merge in main that cannot conflict. abort=true aborts a conflicted sync.',
+  'worktree-remove':
+      'Remove a clean worktree under .worktrees/ (refuses uncommitted work; delete_branch=true also deletes the branch if fully merged)',
+  'log': 'Show commit history',
+  'diff':
+      'Show changes (optionally compare branches/commits with target parameter)',
+  'signing-status': 'Check SSH/GPG signing configuration and status',
+};
+
+/// Description of the `git` tool for the registered [operations].
+///
+/// With [readOnly] the description says the tool is read-only and leaves
+/// out worktree targeting, which read-only mode does not offer.
+String gitToolDescriptionFor(
+  List<String> operations, {
+  bool readOnly = false,
+}) {
+  final lines = [
+    for (final op in operations) '- $op: ${_gitOperationLines[op]}',
+  ].join('\n');
+  if (readOnly) {
+    return '''Read-only git operations: inspect history, changes, branches and configuration.
 
 Operations:
-- status: Show working tree status
-- branch-create: Create a new branch and switch to it
-- branch-list: List all branches
-- branch-switch: Switch to a branch
-- merge: Merge a branch into current branch
-- add: Stage files for commit (supports untracked files, use all=true for all changes)
-- unstage: Unstage files, keeping working tree changes (use all=true for all staged files)
-- commit: Commit staged changes (supports SSH and GPG signing)
-- stash: Stash current changes (use include_untracked=true for new files)
-- stash-list: List all stashes
-- stash-apply: Apply a stash
-- stash-pop: Apply and remove a stash
-- tag-create: Create a new tag
-- tag-list: List all tags
-- remote-list: List remotes with their fetch/push URLs
-- worktree-list: List worktrees with branch, HEAD and main/locked/prunable/broken/dirty flags (broken: git cannot run in that worktree; the listing explains how to fix it)
-- worktree-create: Create (or reuse) a worktree for a branch at <repo>/.worktrees/<branch-slug> (new branch from 'from', default HEAD)
-- worktree-merge: Merge a worktree branch into the base checked out in the main checkout: first merges the base into the branch inside the worktree (conflicts stay there), then a --no-ff merge in main that cannot conflict. abort=true aborts a conflicted sync.
-- worktree-remove: Remove a clean worktree under .worktrees/ (refuses uncommitted work; delete_branch=true also deletes the branch if fully merged)
-- log: Show commit history
-- diff: Show changes (optionally compare branches/commits with target parameter)
-- signing-status: Check SSH/GPG signing configuration and status
+$lines
+
+Repository hooks, fsmonitor, external diff drivers and text conversion are never run.''';
+  }
+  return '''Git version control operations with SSH/GPG signing support.
+
+Operations:
+$lines
 
 Worktrees: pass worktree=<branch> to status, add, unstage, commit, diff or log to run them inside the worktree for that branch (only when project_dir is the main checkout).''';
+}
 
-/// Input schema of the `git` tool.
-final gitToolInputSchema = ToolInputSchema(
-  properties: {
+/// Description of the `git` tool shown to MCP clients (all operations).
+final gitToolDescription = gitToolDescriptionFor(gitValidOperations);
+
+/// Input schema of the `git` tool for the registered [operations]: only
+/// the properties those operations take (no `worktree` with [readOnly]).
+ToolInputSchema gitToolInputSchemaFor(
+  List<String> operations, {
+  bool readOnly = false,
+}) {
+  final properties = <String, JsonSchema>{
     'project_dir': JsonSchema.string(
       description:
           'Project directory path. Must match one of the registered --project-dir values. REQUIRED for all operations.',
     ),
     'operation': JsonSchema.string(
       description: 'The git operation to perform',
-      enumValues: gitValidOperations,
+      enumValues: operations,
     ),
     'branch': JsonSchema.string(
       description:
@@ -107,9 +145,17 @@ final gitToolInputSchema = ToolInputSchema(
       description:
           'Also delete the branch after removing its worktree, only if fully merged (for worktree-remove). Default: false',
     ),
-  },
-  required: ['project_dir'],
-);
+  };
+  final used = {
+    for (final op in operations)
+      ...gitAllowedArgsFor(op, readOnly: readOnly),
+  };
+  properties.removeWhere((key, _) => !used.contains(key));
+  return ToolInputSchema(properties: properties, required: ['project_dir']);
+}
+
+/// Input schema of the `git` tool (all operations).
+final gitToolInputSchema = gitToolInputSchemaFor(gitValidOperations);
 
 /// All operations accepted by the `git` tool (also the schema enum).
 const gitValidOperations = [
@@ -132,6 +178,19 @@ const gitValidOperations = [
   'worktree-create',
   'worktree-merge',
   'worktree-remove',
+  'log',
+  'diff',
+  'signing-status',
+];
+
+/// The operations registered with `--read-only`: the ones that only read.
+const gitReadOnlyOperations = [
+  'status',
+  'branch-list',
+  'stash-list',
+  'tag-list',
+  'remote-list',
+  'worktree-list',
   'log',
   'diff',
   'signing-status',
@@ -174,3 +233,11 @@ final gitAllowedArgsByOperation = <String, Set<String>>{
   'diff': {..._commonGitArgs, 'target', 'worktree'},
   'signing-status': _commonGitArgs,
 };
+
+/// Recognized argument keys for [operation]. With [readOnly], `worktree`
+/// is not accepted: a read-only server reads only the folder it was started
+/// on, never a developer's other worktrees.
+Set<String> gitAllowedArgsFor(String operation, {bool readOnly = false}) {
+  final allowed = gitAllowedArgsByOperation[operation]!;
+  return readOnly ? allowed.difference(const {'worktree'}) : allowed;
+}
