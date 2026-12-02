@@ -17,6 +17,7 @@ export 'src/project_config.dart';
 export 'src/project_dir_resolver.dart';
 
 export 'src/prompt_pack_service.dart';
+export 'src/real_path.dart';
 export 'src/result_helpers.dart';
 export 'src/server_arguments.dart';
 export 'src/session_manager.dart';
