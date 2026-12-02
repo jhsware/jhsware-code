@@ -1,5 +1,17 @@
 ## Unreleased
 
+### architect: new external MCP for architect_server
+
+New package `packages/architect` (`jhsware_code_architect`), binary `jhsware-code-architect`, server key `jhsware_code_architect`, one tool `architect` (tool id `mcp__jhsware_code_architect__architect`). A coding agent reads what an architect_server has published about its project and sends the architect a message; it can change nothing in Architect. Design: architect_server `docs/architecture/external-architect-mcp.md`.
+
+- Nine operations over `/ext/v1`: `get-brief`, `get-project`, `list-documents`, `get-document`, `list-targets`, `get-target`, `send-message`, `message-status`, `list-projects`. The project is sent as `?dir=<main checkout>` (a worktree path resolves to it). Results are text with a `Project dir:` header; lists are one line per item and end `More: start_at=<n>`; errors are one `Error: …` line.
+- Configuration: `--project-dir=` (required, must exist), `--server-url=`, `--token=`, `--ca-cert=`, `--insecure`, each with an `ARCHITECT_SERVER_*` fallback; default URL `https://localhost:9470`, default CA `~/.architect/public/ca.crt` when it exists. Unknown arguments are an error (unlike the planner package). Without a token it starts and answers every operation with "not configured". The token is never printed.
+- HTTP: CA-pinned `IOClient`, Bearer token, 30 s timeout; reads make two attempts on a connection error, `send-message` one.
+- `build.sh` builds `jhsware-code-architect`. `claude.sh` has an `architect` selector (also in `all`), its own `--architect-server-url=`, `--architect-token=`, `--architect-ca-cert=` (and `ARCHITECT_SERVER_URL`, `ARCHITECT_SERVER_TOKEN`, `ARCHITECT_SERVER_CA_CERT`), puts the token only in the server's `env`, warns without one, and redacts it when printing the config.
+- Tests: `packages/architect/test/` (config, every operation and error against an in-process fake server, retries, stdio end to end) and `test/servers/architect_mcp_test.dart` (start-up, unknown flag, the token never in stderr).
+
+Build + install the new binary (`./build.sh build`, then install `bin/jhsware-code-architect` like the others). Issue a token on the architect_server host with `architect_server token issue --name "claude-code on <host>" --owner <email>`. No skill or agent change in this entry.
+
 ### filesystem, git: --read-only; dart-runner, flutter-runner: --operations
 
 Start-up flags that make a tool read-only by what it registers and what it can reach (for architect_server's reviewing agents). Off by default: without them every tool behaves exactly as before.

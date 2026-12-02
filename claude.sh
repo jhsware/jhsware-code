@@ -15,6 +15,12 @@ PLANNER_SERVER_CA_CERT=${PLANNER_SERVER_CA_CERT:-""}
 PLANNER_SERVER_CLIENT_CERT=${PLANNER_SERVER_CLIENT_CERT:-""}
 PLANNER_SERVER_CLIENT_KEY=${PLANNER_SERVER_CLIENT_KEY:-""}
 
+# architect -> architect_server connection (its own flags: --server-url and
+# --ca-cert above are Planner's).
+ARCHITECT_SERVER_URL=${ARCHITECT_SERVER_URL:-"https://localhost:9470"}
+ARCHITECT_SERVER_TOKEN=${ARCHITECT_SERVER_TOKEN:-""}
+ARCHITECT_SERVER_CA_CERT=${ARCHITECT_SERVER_CA_CERT:-""}
+
 SERVERS=""
 
 # Default to production mode (installed binaries)
@@ -38,6 +44,7 @@ Servers (comma-separated):
   planner     Task/step management (remote: proxies to planner_server over HTTPS)
   code-index  Code file index for efficient search
   apple-mail  Apple Mail read-only operations (list, search, export)
+  architect   Read a project's brief and rules from architect_server; message the architect
   all         Enable all servers
 
 Options:
@@ -60,6 +67,14 @@ planner_server connection (for the 'planner' server):
 
   Issue a service token on the planner_server host (printed once):
     planner_server token issue --name <label> --kind mcp [--owner you@example.com]
+
+architect_server connection (for the 'architect' server; token only in env):
+  --architect-server-url=URL  architect_server base URL (default: https://localhost:9470)
+  --architect-token=TOKEN     mcp token (or ARCHITECT_SERVER_TOKEN)
+  --architect-ca-cert=PATH    Trust the architect_server CA (or ARCHITECT_SERVER_CA_CERT)
+
+  Issue a token on the architect_server host (printed once):
+    architect_server token issue --name "claude-code on <host>" --owner <email>
 
 SSH Signing:
   For SSH commit signing to work with passphrase-protected keys, make sure
@@ -126,6 +141,18 @@ while [[ $# -gt 0 ]]; do
       ;;
     --client-key=*)
       PLANNER_SERVER_CLIENT_KEY="${1#*=}"
+      shift
+      ;;
+    --architect-server-url=*)
+      ARCHITECT_SERVER_URL="${1#*=}"
+      shift
+      ;;
+    --architect-token=*)
+      ARCHITECT_SERVER_TOKEN="${1#*=}"
+      shift
+      ;;
+    --architect-ca-cert=*)
+      ARCHITECT_SERVER_CA_CERT="${1#*=}"
       shift
       ;;
     --*)
@@ -250,6 +277,7 @@ output_server_cmd() {
     planner_mcp.dart) package_dir="planner" ;;
     code_index_mcp.dart) package_dir="code_index" ;;
     apple_mail_mcp.dart) package_dir="apple_mail_mcp" ;;
+    architect_mcp.dart) package_dir="architect" ;;
   esac
 
   local binary_src_path=""
@@ -328,7 +356,7 @@ build_mcp_config() {
   
   # Check for 'all' keyword
   if [[ "$servers" == *"all"* ]]; then
-    servers="fs,fetch,dart,flutter,git,planner,code-index,apple-mail"
+    servers="fs,fetch,dart,flutter,git,planner,code-index,apple-mail,architect"
   fi
   
   # File System Server
@@ -433,6 +461,30 @@ build_mcp_config() {
     echo '    }'
   fi
 
+  # Architect Server (reads architect_server's /ext/v1; token in env only)
+  if [[ "$servers" == *"architect"* ]]; then
+    if [ "$first" != true ]; then echo ','; fi
+    first=false
+
+    local architect_args=("--server-url=$ARCHITECT_SERVER_URL")
+    if [ -n "$ARCHITECT_SERVER_CA_CERT" ]; then
+      architect_args+=("--ca-cert=$ARCHITECT_SERVER_CA_CERT")
+    fi
+    if [ "$DEV_MODE" = true ]; then
+      architect_args+=("--insecure")
+    fi
+    architect_args+=("${project_dir_args[@]}")
+
+    local architect_env="null"
+    if [ -n "$ARCHITECT_SERVER_TOKEN" ]; then
+      architect_env="\"env\": { \"ARCHITECT_SERVER_TOKEN\": \"$ARCHITECT_SERVER_TOKEN\" }"
+    fi
+
+    echo '    "jhsware_code_architect": {'
+    output_server_cmd "jhsware-code-architect" "architect_mcp.dart" "$architect_env" "${architect_args[@]}"
+    echo '    }'
+  fi
+
   # nix-infra-dev-mcp
   if [[ "$servers" == *"nix-infra-dev"* ]]; then
     if [ "$first" != true ]; then echo ','; fi
@@ -482,6 +534,9 @@ if [[ "$SERVERS" == *"planner"* ]] || [[ "$SERVERS" == *"all"* ]]; then
   if [ "$DEV_MODE" = true ]; then
     echo "Planner TLS: development mode (mTLS off, server-cert verification skipped)"
   fi
+fi
+if [[ "$SERVERS" == *"architect"* ]] || [[ "$SERVERS" == *"all"* ]]; then
+  echo "Architect server URL: $ARCHITECT_SERVER_URL"
 fi
 
 # Check SSH agent for git signing
@@ -538,13 +593,26 @@ if [[ "$SERVERS" == *"planner"* ]] || [[ "$SERVERS" == *"all"* ]]; then
   fi
 fi
 
+# architect starts without a token, but then only answers "not configured".
+if [[ "$SERVERS" == *"architect"* ]] || [[ "$SERVERS" == *"all"* ]]; then
+  if [ -z "$ARCHITECT_SERVER_TOKEN" ]; then
+    echo ""
+    echo "Warning: architect has no token; every operation will answer \"not configured\"." >&2
+    echo "  Provide one: export ARCHITECT_SERVER_TOKEN=...   (or --architect-token=...)" >&2
+    echo "  Issue it on the architect_server host with:" >&2
+    echo "    architect_server token issue --name \"claude-code on <host>\" --owner <email>" >&2
+  fi
+fi
+
 build_mcp_config "$SERVERS" "$SSH_AGENT_SOCKET" > "$PATH_TO_CLAUDE/claude_desktop_config.json"
 
 echo ""
 echo "Configuration written to: $PATH_TO_CLAUDE/claude_desktop_config.json"
 echo ""
-# Print the generated config, redacting the planner service token.
-sed -E 's/("PLANNER_SERVER_TOKEN": ")[^"]*"/\1***redacted***"/' "$PATH_TO_CLAUDE/claude_desktop_config.json"
+# Print the generated config, redacting the planner and architect tokens.
+sed -E -e 's/("PLANNER_SERVER_TOKEN": ")[^"]*"/\1***redacted***"/' \
+  -e 's/("ARCHITECT_SERVER_TOKEN": ")[^"]*"/\1***redacted***"/' \
+  "$PATH_TO_CLAUDE/claude_desktop_config.json"
 echo ""
 
 # Run Claude
