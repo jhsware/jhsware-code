@@ -258,7 +258,93 @@ void main() {
       });
     });
 
+    group('readOnly', () {
+      test('--read-only sets readOnly', () {
+        final args = ServerArguments.parse(['--read-only', '--project-dir=/p']);
+
+        expect(args.readOnly, isTrue);
+        expect(args.unknownArguments, isEmpty);
+      });
+
+      test('absent --read-only means false', () {
+        final args = ServerArguments.parse(['--project-dir=/p']);
+
+        expect(args.readOnly, isFalse);
+      });
+    });
+
+    group('operations', () {
+      test('absent --operations means null', () {
+        final args = ServerArguments.parse(['--project-dir=/p']);
+
+        expect(args.operations, isNull);
+      });
+
+      test('--operations=a,b,c (= format), names trimmed', () {
+        final args = ServerArguments.parse([
+          '--operations= pub-get , analyze,test',
+        ]);
+
+        expect(args.operations, ['pub-get', 'analyze', 'test']);
+        expect(args.unknownArguments, isEmpty);
+      });
+
+      test('--operations a,b (space separator format)', () {
+        final args = ServerArguments.parse([
+          '--operations',
+          'pub-get,analyze',
+          '--project-dir=/p',
+        ]);
+
+        expect(args.operations, ['pub-get', 'analyze']);
+        expect(args.projectDirs, hasLength(1));
+        expect(args.unknownArguments, isEmpty);
+      });
+
+      test('empty entries are dropped', () {
+        final args = ServerArguments.parse(['--operations=analyze,,test,']);
+
+        expect(args.operations, ['analyze', 'test']);
+      });
+
+      test('an empty list is kept as an empty list, not null', () {
+        final args = ServerArguments.parse(['--operations=']);
+
+        expect(args.operations, isNotNull);
+        expect(args.operations, isEmpty);
+      });
+
+      test('repeated --operations adds to the list', () {
+        final args = ServerArguments.parse([
+          '--operations=pub-get',
+          '--operations',
+          'analyze,test',
+        ]);
+
+        expect(args.operations, ['pub-get', 'analyze', 'test']);
+      });
+
+      test('--operations followed by another flag is unknown', () {
+        final args = ServerArguments.parse(['--operations', '--read-only']);
+
+        expect(args.operations, isNull);
+        expect(args.readOnly, isTrue);
+        expect(args.unknownArguments, ['--operations']);
+      });
+    });
+
     group('toString', () {
+      test('includes readOnly and operations', () {
+        final args = ServerArguments.parse([
+          '--read-only',
+          '--operations=analyze',
+        ]);
+        final str = args.toString();
+
+        expect(str, contains('readOnly: true'));
+        expect(str, contains('operations: [analyze]'));
+      });
+
       test('produces readable output', () {
         final args = ServerArguments.parse([
           '--project-dir=/project1',

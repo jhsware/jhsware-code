@@ -11,6 +11,7 @@ export 'src/git_root.dart';
 export 'src/http_client.dart';
 export 'src/line_endings.dart';
 export 'src/logging.dart';
+export 'src/operation_filter.dart';
 export 'src/path_helpers.dart';
 export 'src/project_config.dart';
 export 'src/project_dir_resolver.dart';
