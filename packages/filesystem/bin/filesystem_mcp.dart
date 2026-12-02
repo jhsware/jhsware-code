@@ -38,6 +38,9 @@ void main(List<String> arguments) async {
 
   logInfo('filesystem', 'Filesystem MCP Server starting...');
   logInfo('filesystem', 'Project dirs: ${serverArgs.projectDirs.join(", ")}');
+  if (serverArgs.readOnly) {
+    logInfo('filesystem', 'Read-only: only reading operations registered');
+  }
 
   final server = McpServer(
     Implementation(name: 'jhsware_code_filesystem', version: '1.0.0'),
@@ -46,12 +49,23 @@ void main(List<String> arguments) async {
     ),
   );
 
-  // Register the file system tool
-  const operations = filesystemValidOperations;
+  // Register the file system tool with the operations this server serves:
+  // all of them, or only the reading ones with --read-only.
+  final operations = registeredOperations(
+    all: filesystemValidOperations,
+    readOnlySubset: filesystemReadOnlyOperations,
+    readOnly: serverArgs.readOnly,
+  );
   server.registerTool(
     'filesystem',
-    description: filesystemToolDescription(operations),
-    inputSchema: filesystemToolInputSchema(operations),
+    description: filesystemToolDescription(
+      operations,
+      readOnly: serverArgs.readOnly,
+    ),
+    inputSchema: filesystemToolInputSchema(
+      operations,
+      readOnly: serverArgs.readOnly,
+    ),
     callback: (args, extra) => _handleFileSystem(args, serverArgs),
   );
 
@@ -62,13 +76,27 @@ void main(List<String> arguments) async {
 
 void _printUsage() {
   stderr.writeln(
-    'Usage: filesystem_mcp --project-dir=PATH1 [--project-dir=PATH2 ...]',
+    'Usage: filesystem_mcp --project-dir=PATH1 [--project-dir=PATH2 ...] '
+    '[--read-only]',
   );
   stderr.writeln('');
   stderr.writeln('Options:');
   stderr.writeln(
     '  --project-dir=PATH  Path to a project directory (required, can be repeated)',
   );
+  stderr.writeln(
+    '  --read-only         Register only list-content, read-file, read-files '
+    'and search-text.',
+  );
+  stderr.writeln(
+    '                      Dot-paths are readable except .git and .worktrees; '
+    'a path whose real',
+  );
+  stderr.writeln(
+    '                      location (symbolic links resolved) is outside the '
+    'project or its',
+  );
+  stderr.writeln('                      allowed paths is refused.');
   stderr.writeln('  --help, -h          Show this help message');
   stderr.writeln('');
   stderr.writeln(
@@ -100,6 +128,19 @@ Future<CallToolResult> _handleFileSystem(
 
   final operation = args['operation'] as String?;
   final path = args['path'] as String? ?? '.';
+
+  // Defence in depth: a read-only server does not list the writing
+  // operations, and refuses them here should a client send one anyway.
+  if (serverArgs.readOnly &&
+      operation != null &&
+      !filesystemReadOnlyOperations.contains(operation)) {
+    return validationError(
+      'operation',
+      'Operation "$operation" is not available: this server was started '
+          'with --read-only. Available: '
+          '${filesystemReadOnlyOperations.join(', ')}',
+    );
+  }
 
   if (requireStringOneOf(operation, 'operation', filesystemValidOperations)
       case final error?) {
@@ -150,15 +191,16 @@ Future<CallToolResult> _handleFileSystem(
     'filesystem',
   );
 
-  // Create operation handlers for this project
+  // Create operation handlers for this project. A read-only server never
+  // constructs the write handler; the writing operations were refused above.
   final readOps = FileReadOperations(
     workingDir: workingDir,
     allowedPaths: allowedPaths,
+    readOnly: serverArgs.readOnly,
   );
-  final writeOps = FileWriteOperations(
-    workingDir: workingDir,
-    allowedPaths: allowedPaths,
-  );
+  final writeOps = serverArgs.readOnly
+      ? null
+      : FileWriteOperations(workingDir: workingDir, allowedPaths: allowedPaths);
 
   try {
     switch (operation) {
@@ -185,17 +227,17 @@ Future<CallToolResult> _handleFileSystem(
           caseSensitive,
         );
       case 'create-directory':
-        return await writeOps.createDirectory(path);
+        return await writeOps!.createDirectory(path);
       case 'create-file':
         final content = args['content'] as String?;
-        return await writeOps.createFile(path, content);
+        return await writeOps!.createFile(path, content);
       case 'edit-file':
         final content = args['content'] as String?;
         final startLine = lineArg(args, 'startLine');
         final endLine = lineArg(args, 'endLine');
         final insertAt = lineArg(args, 'insert_at');
         final overwrite = args['overwrite'] as bool? ?? false;
-        return await writeOps.editFile(
+        return await writeOps!.editFile(
           path,
           content,
           startLine,
@@ -209,7 +251,7 @@ Future<CallToolResult> _handleFileSystem(
         final endLine = lineArg(args, 'endLine');
         final insertAt = lineArg(args, 'insert_at');
         final removeFromSource = args['remove_from_source'] as bool? ?? true;
-        return await writeOps.extractLines(
+        return await writeOps!.extractLines(
           path,
           destination,
           startLine,

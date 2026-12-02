@@ -65,13 +65,41 @@ class McpStdioTestClient {
     );
   }
 
+  /// Lists the server's tools (`tools/list`).
+  Future<List<Map<String, dynamic>>> listTools() async {
+    final response = await request('tools/list', <String, dynamic>{});
+    final result = response['result'] as Map<String, dynamic>;
+    return (result['tools'] as List<dynamic>).cast<Map<String, dynamic>>();
+  }
+
+  /// The listed [tool] (`tools/list`): its description and input schema.
+  Future<Map<String, dynamic>> describeTool(String tool) async {
+    final tools = await listTools();
+    return tools.firstWhere((t) => t['name'] == tool);
+  }
+
+  /// The `operation` enum of [tool]'s input schema, as `tools/list` shows
+  /// it: what an agent can call.
+  Future<List<String>> operationEnum(String tool) async {
+    final schema = (await describeTool(tool))['inputSchema'] as Map;
+    final properties = schema['properties'] as Map;
+    final operation = properties['operation'] as Map;
+    return (operation['enum'] as List<dynamic>).cast<String>();
+  }
+
   /// Calls [tool] with [arguments] and returns the text of its result.
+  ///
+  /// A JSON-RPC error (for example arguments the input schema refuses) is
+  /// returned as `JSON-RPC error <code>: <message>`.
   Future<String> callTool(String tool, Map<String, dynamic> arguments) async {
     final response = await request('tools/call', {
       'name': tool,
       'arguments': arguments,
       '_meta': {'progressToken': 'test-$_nextId'},
     });
+    if (response['error'] case final Map<String, dynamic> error) {
+      return 'JSON-RPC error ${error['code']}: ${error['message']}';
+    }
     final result = response['result'] as Map<String, dynamic>;
     final content = result['content'] as List<dynamic>;
     return (content.first as Map<String, dynamic>)['text'] as String;
