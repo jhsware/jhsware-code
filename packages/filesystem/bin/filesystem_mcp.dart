@@ -47,85 +47,11 @@ void main(List<String> arguments) async {
   );
 
   // Register the file system tool
+  const operations = filesystemValidOperations;
   server.registerTool(
     'filesystem',
-    description: '''File system operations for reading and editing files.
-
-Operations:
-- list-content: Recursively list files and directories
-- read-file: Read a single file with line numbers (supports startLine/endLine for partial reads)
-- read-files: Read multiple files (comma-separated paths)
-- search-text: Search for text pattern (regex) in files
-- create-directory: Create a new directory
-- create-file: Create a new file with content
-- edit-file: Edit file content. Insert with insert_at (or startLine without endLine); replace with startLine+endLine (edit complete blocks including any closing statement/line to avoid double entries); overwriting the ENTIRE file requires omitting line params AND passing overwrite:true. Snake_case aliases (start_line/end_line) are accepted
-- extract: Extract lines from one file and insert into another (cut/copy refactoring without passing content to LLM)
-
-Git worktrees: address files in a worktree created by the git tool as .worktrees/<branch-slug>/<path> (same allowed paths as the main checkout; .worktrees and its direct sub-folders are managed by the git tool only).
-
-Unknown or misspelled arguments are rejected with a validation error listing the recognized arguments for the operation.''',
-    inputSchema: ToolInputSchema(
-      properties: {
-        'project_dir': JsonSchema.string(
-          description:
-              'Project directory path. Must match one of the registered --project-dir values. REQUIRED for all operations.',
-        ),
-        'operation': JsonSchema.string(
-          description: 'The operation to perform',
-          enumValues: _validOperations,
-        ),
-        'path': JsonSchema.string(
-          description:
-              'Relative path to file or directory (comma-separated for read-files)',
-        ),
-        'content': JsonSchema.string(
-          description: 'Content for create-file or edit-file operations',
-        ),
-        'pattern': JsonSchema.string(
-          description: 'Regex pattern for search-text operation',
-        ),
-        'file-pattern': JsonSchema.string(
-          description:
-              'Glob pattern to filter files (e.g., "*.dart"). Default: all files',
-        ),
-        'case-sensitive': JsonSchema.boolean(
-          description: 'Whether search is case-sensitive. Default: true',
-        ),
-        'startLine': JsonSchema.integer(
-          description:
-              '''Starting line number (1-indexed, alias: start_line). Used by read-file and edit-file.
-For read-file:
-- If not provided: reads entire file
-- If provided without endLine: reads from startLine to end of file
-- If provided with endLine: reads lines startLine to endLine
-For edit-file:
-- If not provided (and no insert_at): whole-file overwrite — requires overwrite:true
-- If provided without endLine: inserts at this line
-- If provided with endLine: replaces lines startLine to endLine''',
-        ),
-        'endLine': JsonSchema.integer(
-          description:
-              'Ending line number (1-indexed, inclusive, alias: end_line). Used by read-file and edit-file.',
-        ),
-        'destination': JsonSchema.string(
-          description:
-              'Destination file path for extract operation (relative path)',
-        ),
-        'insert_at': JsonSchema.integer(
-          description:
-              'Line number to insert at (1-indexed, alias: insertAt). For edit-file: insert content at this line (do not combine with startLine/endLine). For extract: position in destination file; omit to append to existing file or write from start of new file',
-        ),
-        'remove_from_source': JsonSchema.boolean(
-          description:
-              'For extract: whether to remove extracted lines from source file. Default: true (cut). Set false to copy.',
-        ),
-        'overwrite': JsonSchema.boolean(
-          description:
-              'For edit-file: confirm replacing the ENTIRE file when no line parameters are given. Default: false — whole-file overwrite without overwrite:true is rejected.',
-        ),
-      },
-      required: ['project_dir'],
-    ),
+    description: filesystemToolDescription(operations),
+    inputSchema: filesystemToolInputSchema(operations),
     callback: (args, extra) => _handleFileSystem(args, serverArgs),
   );
 
@@ -149,45 +75,6 @@ void _printUsage() {
     'Allowed paths are resolved from jhsware_code.yaml (or legacy jhsware-code.yaml) in each project directory.',
   );
 }
-
-const _validOperations = [
-  'list-content',
-  'read-file',
-  'read-files',
-  'search-text',
-  'create-directory',
-  'create-file',
-  'edit-file',
-  'extract',
-];
-
-const _commonArgs = {'project_dir', 'operation', 'path'};
-const _lineArgs = {'startLine', 'start_line', 'endLine', 'end_line'};
-const _insertArgs = {'insert_at', 'insertAt'};
-
-/// Recognized argument keys per operation, enforced via checkUnknownArgs.
-final _allowedArgsByOperation = <String, Set<String>>{
-  'list-content': _commonArgs,
-  'read-file': {..._commonArgs, ..._lineArgs},
-  'read-files': _commonArgs,
-  'search-text': {..._commonArgs, 'pattern', 'file-pattern', 'case-sensitive'},
-  'create-directory': _commonArgs,
-  'create-file': {..._commonArgs, 'content'},
-  'edit-file': {
-    ..._commonArgs,
-    'content',
-    ..._lineArgs,
-    ..._insertArgs,
-    'overwrite',
-  },
-  'extract': {
-    ..._commonArgs,
-    'destination',
-    ..._lineArgs,
-    ..._insertArgs,
-    'remove_from_source',
-  },
-};
 
 Future<CallToolResult> _handleFileSystem(
   Map<String, dynamic> args,
@@ -214,7 +101,7 @@ Future<CallToolResult> _handleFileSystem(
   final operation = args['operation'] as String?;
   final path = args['path'] as String? ?? '.';
 
-  if (requireStringOneOf(operation, 'operation', _validOperations)
+  if (requireStringOneOf(operation, 'operation', filesystemValidOperations)
       case final error?) {
     return error;
   }
@@ -222,7 +109,11 @@ Future<CallToolResult> _handleFileSystem(
   // Reject unknown or misspelled arguments before dispatch — a silently
   // ignored argument can change an operation's meaning (a missing line
   // parameter used to turn edit-file into a whole-file overwrite).
-  if (checkUnknownArgs(args, operation!, _allowedArgsByOperation[operation]!)
+  if (checkUnknownArgs(
+        args,
+        operation!,
+        filesystemAllowedArgsByOperation[operation]!,
+      )
       case final error?) {
     return error;
   }
