@@ -8,11 +8,22 @@ import 'package:jhsware_code_shared_libs/shared_libs.dart';
 /// File read operations handler.
 ///
 /// Provides methods for listing, reading, and searching files.
+///
+/// With [readOnly] (server started with `--read-only`): dot-paths are
+/// readable except `.git` and `.worktrees`, there is no `.worktrees/<slug>`
+/// addressing, and every path is resolved on disk: one whose real location
+/// is outside the project or its allowed paths is refused, and listing and
+/// search never follow a link out of the project.
 class FileReadOperations {
   final Directory workingDir;
   final List<String> allowedPaths;
+  final bool readOnly;
 
-  FileReadOperations({required this.workingDir, required this.allowedPaths});
+  FileReadOperations({
+    required this.workingDir,
+    required this.allowedPaths,
+    this.readOnly = false,
+  });
 
   /// Allowed paths formatted as relative paths for error messages.
   late final String _allowedPathsHint = formatAllowedPathsHint(
@@ -30,6 +41,7 @@ class FileReadOperations {
       projectDir: workingDir.path,
       relPath: path,
       access: WorktreeAccess.read,
+      readOnly: readOnly,
     );
     if (resolved.error != null) {
       return (resolved, resolved.errorMessage(_allowedPathsHint));
@@ -37,8 +49,26 @@ class FileReadOperations {
     if (!isAllowedPath(allowedPaths, resolved.permissionPath)) {
       return (resolved, 'Not allowed for: $path. $_allowedPathsHint');
     }
+    if (readOnly) {
+      final linkError = _realPathError(resolved.absolutePath, path);
+      if (linkError != null) return (resolved, linkError);
+    }
     return (resolved, null);
   }
+
+  /// Read-only mode: why [absolutePath] (shown as [shownPath]) may not be
+  /// read once symbolic links are resolved, or null.
+  String? _realPathError(String absolutePath, String shownPath) =>
+      readOnlyRealPathError(
+        absolutePath,
+        projectDir: workingDir.path,
+        allowedPaths: allowedPaths,
+        shownPath: shownPath,
+      );
+
+  /// Whether [relPath] is left out of listings and search results.
+  bool _isHidden(String relPath) =>
+      isHiddenPath(relPath, allowDotPaths: readOnly);
 
   /// List content recursively.
   Future<CallToolResult> listContent(String path) async {
@@ -52,7 +82,12 @@ class FileReadOperations {
       return notFoundError('Directory', path);
     }
 
-    final List<FileSystemEntity> allContents = await directory.list().toList();
+    // In read-only mode links are listed, never descended into, and never
+    // stat'ed when they lead out of the project.
+    final followLinks = !readOnly;
+    final List<FileSystemEntity> allContents = await directory
+        .list(followLinks: followLinks)
+        .toList();
     final output = <String>[];
 
     while (allContents.isNotEmpty) {
@@ -64,13 +99,25 @@ class FileReadOperations {
 
         // Omit hidden files, and do not descend into hidden directories
         // (such as .worktrees).
-        if (isHiddenPath(relPath)) return '';
+        if (_isHidden(relPath)) return '';
+
+        final shown = resolved.displayPath(relPath);
+        if (item is Link) {
+          if (_realPathError(item.path, shown) != null) {
+            return '$shown -- type: link (not followed: '
+                '$linksNotFollowedReason)';
+          }
+          final stat = await item.stat();
+          return '$shown -- size: ${stat.size}; type: link to ${stat.type}';
+        }
 
         final stat = await item.stat();
         if (stat.type == FileSystemEntityType.directory) {
-          allContents.addAll(await Directory(item.path).list().toList());
+          allContents.addAll(
+            await Directory(item.path).list(followLinks: followLinks).toList(),
+          );
         }
-        return '${resolved.displayPath(relPath)} -- size: ${stat.size}; '
+        return '$shown -- size: ${stat.size}; '
             'type: ${stat.type}';
       });
       output.addAll(await Future.wait(futures));
@@ -228,7 +275,12 @@ class FileReadOperations {
       '--include=${filePattern ?? '*'}',
       // Results under .worktrees are hidden anyway; do not walk them.
       if (!resolved.isWorktreePath) '--exclude-dir=$worktreesDirName',
+      // Read-only mode walks dot-folders, but never .git.
+      if (readOnly) '--exclude-dir=.git',
       if (!caseSensitive) '-i',
+      // Read-only mode: the pattern is always a pattern, never an option
+      // (such as -f <file outside the project> or -R).
+      if (readOnly) '-e',
       pattern,
       resolved.absolutePath,
     ];
@@ -265,7 +317,10 @@ class FileReadOperations {
       if (lineNum == null) continue;
 
       final relPath = resolved.relativeToBase(filePath);
-      if (isHiddenPath(relPath)) continue;
+      if (_isHidden(relPath)) continue;
+      // Read-only mode: drop a match reached through a link out of the
+      // project, whichever links this grep follows.
+      if (readOnly && _realPathError(filePath, relPath) != null) continue;
 
       matches.add({
         'file': resolved.displayPath(relPath),
@@ -292,7 +347,7 @@ class FileReadOperations {
       final dir = pending.removeAt(0);
       await for (final entity in dir.list(followLinks: false)) {
         final relPath = resolved.relativeToBase(entity.path);
-        if (isHiddenPath(relPath)) continue;
+        if (_isHidden(relPath)) continue;
 
         if (entity is Directory) {
           pending.add(entity);

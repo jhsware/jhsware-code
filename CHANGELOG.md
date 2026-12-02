@@ -1,5 +1,18 @@
 ## Unreleased
 
+### filesystem, git: --read-only; dart-runner, flutter-runner: --operations
+
+Start-up flags that make a tool read-only by what it registers and what it can reach (for architect_server's reviewing agents). Off by default: without them every tool behaves exactly as before.
+
+- `jhsware-code-filesystem --read-only`: registers only `list-content`, `read-file`, `read-files`, `search-text` (enum, description and schema). Dot-paths are readable except `.git` and `.worktrees` at any depth; no `.worktrees/<slug>` addressing. Every path is resolved on disk, symbolic links included, and one whose real location is outside the project or its allowed paths, inside `.git`/`.worktrees`, or a broken link, is refused ("links outside the project are not followed"). `list-content` lists links without descending; `search-text` drops matches reached through a link out.
+- `jhsware-code-git --read-only`: registers only `status`, `branch-list`, `stash-list`, `tag-list`, `remote-list`, `worktree-list`, `log`, `diff`, `signing-status`; no `worktree=`; a `diff` `target` starting with `-` is refused. Every git command the process runs gets `-c core.hooksPath=/dev/null -c core.fsmonitor=false --no-optional-locks` and `GIT_LFS_SKIP_SMUDGE=1`, `GIT_OPTIONAL_LOCKS=0`; `diff` and `log` also `--no-ext-diff --no-textconv` (`setReadOnlyGit` / `hardenedGitArgs` in `git_runner.dart`).
+- `jhsware-code-dart-runner` / `jhsware-code-flutter-runner --operations=<list>`: registers only the listed operations plus `get_output`, `list_sessions`, `cancel`; an unknown name exits with code 1 and names it on stderr.
+- Shared: `ServerArguments.readOnly` / `.operations`, `registeredOperations`, `runnerSessionOperations`, `operationNotRegisteredError` (`operation_filter.dart`), `validateRelativePath`/`isHiddenPath` `allowDotPaths`, `resolveToolPath` `readOnly`, and `real_path.dart` (`resolveRealPath`, `realPathInside`, `readOnlyRealPathError`). `McpStdioTestClient` gains `listTools`, `describeTool`, `operationEnum`, and returns JSON-RPC errors from `callTool` as text.
+- The tool definitions of filesystem, dart-runner and flutter-runner moved to `lib/src/*_tool_definition.dart`; git's description and schema are now built per operation list (same text for the full list).
+- New tests: `shared_libs/test/operation_filter_test.dart`, `read_only_paths_test.dart`; `filesystem/test/read_only_test.dart`; `git/test/git_read_only_test.dart` (a hostile repository: committed hooks, fsmonitor, external diff driver, textconv, each beside an unguarded control); `dart_runner/test/operations_flag_test.dart`, `flutter_runner/test/operations_flag_test.dart`.
+
+Rebuild + reinstall the filesystem, git, dart-runner and flutter-runner binaries (`./build.sh build`). No skill or agent changes, so no new plugin is needed.
+
 ### flutter-runner: gen-l10n for localization files
 
 - New `gen-l10n` operation: runs `[fvm] flutter gen-l10n [args...]` so an agent can generate localization files from the ARB files configured by `l10n.yaml`. Extra flags (`--arb-dir`, `--output-dir`, …) go in `args`; `working_dir` works as for the other operations. It runs synchronously, like `pub-get`, and is not refused by the worktree package-config guard (it reads `l10n.yaml` and the ARB files, not the package config).

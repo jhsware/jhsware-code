@@ -30,7 +30,11 @@ class GitOperations {
 
   /// Get git status.
   Future<CallToolResult> status() async {
-    final isGitDir = await GitDir.isGitDir(workingDir.path);
+    // In read-only mode every git command goes through the hardened runGit,
+    // so the package:git check (its own, unhardened git call) is not used.
+    final isGitDir = readOnlyGit
+        ? (await runGit(workingDir, ['rev-parse', '--git-dir'])).exitCode == 0
+        : await GitDir.isGitDir(workingDir.path);
     if (!isGitDir) {
       return textResult('Not a git repository: ${workingDir.path}');
     }

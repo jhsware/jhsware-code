@@ -8,9 +8,21 @@ String getAbsolutePath(Directory workingDir, String path) {
   return normalize(outp);
 }
 
+/// Dot segments that stay unreadable at any depth when dot-paths are
+/// otherwise allowed (read-only mode).
+const List<String> neverReadableDotSegments = ['.git', '.worktrees'];
+
 /// Check if a path is hidden (starts with '.')
-bool isHiddenPath(String path) {
-  return path.split('/').any((segment) => segment.startsWith('.'));
+///
+/// With [allowDotPaths] (read-only mode) only the segments in
+/// [neverReadableDotSegments] make a path hidden, so `.github/workflows`
+/// is visible but `.git/config` is not.
+bool isHiddenPath(String path, {bool allowDotPaths = false}) {
+  final segments = path.split('/');
+  if (allowDotPaths) {
+    return segments.any(neverReadableDotSegments.contains);
+  }
+  return segments.any((segment) => segment.startsWith('.'));
 }
 
 /// Check if a path is within any of the allowed paths.
@@ -40,12 +52,20 @@ bool isAllowedPath(List<String> allowedPaths, String path) {
 
 /// Validate a relative path for safety
 /// Returns null if valid, error message if invalid
-String? validateRelativePath(String path) {
+///
+/// With [allowDotPaths] (read-only mode) dot segments are accepted, except
+/// those in [neverReadableDotSegments] (`.git`, `.worktrees`) at any depth.
+String? validateRelativePath(String path, {bool allowDotPaths = false}) {
   if (path.startsWith('/')) {
     return 'No absolute paths allowed';
   }
 
-  if (path.split('/').any((s) => s.startsWith('.') && s != '.')) {
+  final segments = path.split('/');
+  if (allowDotPaths) {
+    if (segments.any(neverReadableDotSegments.contains)) {
+      return 'No ${neverReadableDotSegments.join(' or ')} paths allowed';
+    }
+  } else if (segments.any((s) => s.startsWith('.') && s != '.')) {
     return 'No hidden files or directories allowed';
   }
 

@@ -93,17 +93,23 @@ class ResolvedToolPath {
 /// worktree is accepted, and writes need a non-empty `<rest>`, so the
 /// `.worktrees` folder and its direct sub-folders are never created or
 /// changed here.
+///
+/// With [readOnly] (a tool started with `--read-only`) there is no worktree
+/// addressing: dot-paths are accepted except `.git` and `.worktrees` at any
+/// depth ([validateRelativePath] with `allowDotPaths`). Symbolic links are
+/// not resolved here; check the result with `readOnlyRealPathError`.
 ResolvedToolPath resolveToolPath({
   required String projectDir,
   required String relPath,
   required WorktreeAccess access,
+  bool readOnly = false,
 }) {
   final projectAbs = p.normalize(p.absolute(projectDir));
   final rawSegments = relPath.split('/');
 
-  // 1. Normal path: today's rules.
-  if (rawSegments.first != worktreesDirName) {
-    final pathError = validateRelativePath(relPath);
+  // 1. Normal path: today's rules (dot-paths allowed in read-only mode).
+  if (readOnly || rawSegments.first != worktreesDirName) {
+    final pathError = validateRelativePath(relPath, allowDotPaths: readOnly);
     if (pathError != null) {
       return ResolvedToolPath._error(
         pathError,

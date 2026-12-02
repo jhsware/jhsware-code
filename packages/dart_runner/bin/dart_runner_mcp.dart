@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:mcp_dart/mcp_dart.dart';
 import 'package:jhsware_code_dart_runner/src/dart_commands.dart';
+import 'package:jhsware_code_dart_runner/src/dart_tool_definition.dart';
 import 'package:jhsware_code_dart_runner/src/nix_command.dart';
 import 'package:jhsware_code_shared_libs/shared_libs.dart';
 
@@ -18,6 +19,20 @@ void main(List<String> arguments) async {
     exit(0);
   }
 
+  // --operations=<list>: register only those operations, and always the
+  // session operations that read their results. An unknown name is a
+  // start-up error, never a silently dropped operation.
+  final List<String> operations;
+  try {
+    operations = registeredOperations(
+      all: dartValidOperations,
+      only: serverArgs.operations,
+      alwaysRegistered: runnerSessionOperations,
+    );
+  } on ArgumentError catch (e) {
+    stderr.writeln('Error: --operations: ${e.message}');
+    exit(1);
+  }
   // Validate required arguments
   if (serverArgs.projectDirs.isEmpty) {
     stderr.writeln('Error: at least one --project-dir is required');
@@ -75,92 +90,16 @@ void main(List<String> arguments) async {
     ),
   );
 
-  // Register the dart-runner tool
+  // Register the dart-runner tool with the operations this server serves.
   server.registerTool(
     'dart-runner',
-    description: '''Run Dart commands with support for long-running processes.
-
-Operations:
-- analyze: Run 'dart analyze' to check for errors (supports target file/directory)
-- test: Run 'dart test' to execute tests
-- run: Run 'dart run' to execute a Dart program
-- format: Run 'dart format' on the given target file or directory (target is REQUIRED)
-- pub-get: Run 'dart pub get' to fetch dependencies
-- pub-overrides: In a git worktree, re-point relative path deps via a git-ignored pubspec_overrides.yaml
-- pub-run: Run 'dart pub run <package> [args...]' - used for code generation
-           (e.g. target='build_runner', args=['build', '--delete-conflicting-outputs']).
-           The target parameter is REQUIRED and specifies the package to run.
-           Note: For modern Dart projects, prefer the 'run' operation with
-           target='<package>:<executable>' (e.g. 'build_runner:build_runner').
-- get_output: Get output chunks from a running or completed session
-- list_sessions: List all active sessions
-- cancel: Cancel a running session
-
-For long-running operations (analyze, test, run), a session_id is returned.
-Use get_output with the session_id to poll for output.
-
-Use 'working_dir' (optional) to run commands from a sub-directory of project_dir —
-useful for monorepo packages (e.g. working_dir='packages/foo' for code generation).
-Git worktrees: working_dir='.worktrees/<slug>' (or '.worktrees/<slug>/<sub-dir>')
-runs inside the worktree created by the git tool; project_dir stays the main
-checkout. In a fresh worktree, run pub-overrides then pub-get there first: analyze,
-test, run and pub-run are refused until the worktree has its own package config.''',
-
-    inputSchema: ToolInputSchema(
-      properties: {
-        'project_dir': JsonSchema.string(
-          description:
-              'Project directory path. Must match one of the registered --project-dir values. REQUIRED for all operations.',
-        ),
-        'working_dir': JsonSchema.string(
-          description:
-              'Optional sub-directory within project_dir to run the command from. '
-              'Relative path only (no absolute, no "..", no hidden segments, except a leading .worktrees/<slug> to run inside a git worktree). '
-              'Example: working_dir="packages/foo" for monorepo code generation.',
-        ),
-
-        'operation': JsonSchema.string(
-          description: 'The operation to perform',
-          enumValues: [
-            'analyze',
-            'test',
-            'run',
-            'format',
-            'pub-get',
-            'pub-overrides',
-            'pub-run',
-            'get_output',
-            'list_sessions',
-            'cancel',
-          ],
-        ),
-        'target': JsonSchema.string(
-          description:
-              'Target file or directory for run/test/analyze operations (default: current directory). '
-              'REQUIRED for format: the file or directory to format (no default, never the whole project implicitly). '
-              'For pub-run this is the package name (REQUIRED), e.g. "build_runner".',
-        ),
-        'args': JsonSchema.array(
-          items: JsonSchema.string(),
-          description: 'Additional arguments to pass to the Dart command',
-        ),
-        'session_id': JsonSchema.string(
-          description:
-              'Session ID returned from run/test/analyze (required for get_output and cancel)',
-        ),
-        'chunk_index': JsonSchema.integer(
-          description:
-              'Starting chunk index for get_output (default: 0). Use to paginate through output.',
-        ),
-        'max_chunks': JsonSchema.integer(
-          description:
-              'Maximum number of chunks to return in get_output (default: 50, max: 200)',
-        ),
-      },
-      required: ['project_dir'],
+    description: dartToolDescriptionFor(
+      operations,
+      restricted: serverArgs.operations != null,
     ),
+    inputSchema: dartToolInputSchemaFor(operations),
     callback: (args, extra) =>
-        _handleDartRunner(args, extra, serverArgs, sessionManager),
+        _handleDartRunner(args, extra, serverArgs, sessionManager, operations),
   );
 
   final transport = StdioServerTransport();
@@ -170,7 +109,8 @@ test, run and pub-run are refused until the worktree has its own package config.
 
 void _printUsage() {
   stderr.writeln(
-    'Usage: dart_runner_mcp --project-dir=PATH1 [--project-dir=PATH2 ...]',
+    'Usage: dart_runner_mcp --project-dir=PATH1 [--project-dir=PATH2 ...] '
+    '[--operations=a,b,c]',
   );
   stderr.writeln('');
   stderr.writeln('Options:');
@@ -186,21 +126,20 @@ void _printUsage() {
   stderr.writeln(
     '                                 fall back to the system dart instead of erroring.',
   );
+  stderr.writeln(
+    '  --operations=a,b,c             Register only these operations, plus '
+    'get_output,',
+  );
+  stderr.writeln(
+    '                                 list_sessions and cancel (e.g. '
+    '--operations=pub-get,analyze,test).',
+  );
+  stderr.writeln(
+    '                                 An unknown name exits with code 1. '
+    'Valid: ${dartValidOperations.join(', ')}',
+  );
   stderr.writeln('  --help, -h                     Show this help message');
 }
-
-const _validOperations = [
-  'analyze',
-  'test',
-  'run',
-  'format',
-  'pub-get',
-  'pub-overrides',
-  'pub-run',
-  'get_output',
-  'list_sessions',
-  'cancel',
-];
 
 /// Operations that read the package config. Refused in a git worktree that
 /// has none of its own (see missingWorktreePackageConfig).
@@ -215,6 +154,7 @@ Future<CallToolResult> _handleDartRunner(
   RequestHandlerExtra extra,
   ServerArguments serverArgs,
   SessionManager sessionManager,
+  List<String> operations,
 ) async {
   // Validate project_dir is present and valid. Worktree aliases are
   // accepted: the caller may pass the repository dir when its provisioned
@@ -235,7 +175,17 @@ Future<CallToolResult> _handleDartRunner(
   }
 
   final operation = args['operation'] as String?;
-  if (requireStringOneOf(operation, 'operation', _validOperations)
+  if (serverArgs.operations != null) {
+    if (operationNotRegisteredError(
+          operation,
+          operations,
+          startedWith: '--operations',
+        )
+        case final error?) {
+      return error;
+    }
+  }
+  if (requireStringOneOf(operation, 'operation', dartValidOperations)
       case final error?) {
     return error;
   }

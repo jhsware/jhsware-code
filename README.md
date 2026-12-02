@@ -197,6 +197,31 @@ dart run packages/<package-dir>/bin/<tool>_mcp.dart \
 - `--planner-data-root=PATH` - Root directory for the code-index data (required for code_index)
 - `--prompts-file=PATH` - Path to prompts YAML file (optional)
 - `--help, -h` - Show help message
+- `--read-only` (filesystem, git) and `--operations=<list>` (dart-runner, flutter-runner) - see below
+
+### Read-only and restricted modes (`--read-only`, `--operations`)
+
+Both flags are off by default; without them every tool behaves as before. They make "this agent cannot change code" a property of the tool rather than a line in a prompt: a tool started this way does not list, and cannot run, any other operation. architect_server starts its agents' code tools this way (`--read-only --project-dir=<the project's folder in Architect's own worktree>`; the runners with `--operations=pub-get,analyze,test`) and checks each tool's `operation` enum through `tools/list` before using it.
+
+**`jhsware-code-filesystem --read-only`**
+
+- Registers only `list-content`, `read-file`, `read-files` and `search-text`. The description and schema name nothing else, and any other operation is refused.
+- Dot-paths are readable (`.github/workflows/ci.yml`, `.gitlab-ci.yml`, a committed `.env`), except `.git` and `.worktrees` at any depth. There is no `.worktrees/<slug>/...` addressing.
+- Every path is resolved on disk, symbolic links included. A path whose real location is outside the project folder or the allowed paths of `jhsware_code.yaml`, one that resolves into `.git` or `.worktrees`, and a broken link are refused ("links outside the project are not followed"). `list-content` lists links without descending into them (`<path> -- type: link (not followed: ...)` for one that leads out); `search-text` drops matches reached through a link out, and passes its `pattern` to grep with `-e`, so a pattern is never read as an option.
+
+**`jhsware-code-git --read-only`**
+
+- Registers only `status`, `branch-list`, `stash-list`, `tag-list`, `remote-list`, `worktree-list`, `log`, `diff` and `signing-status`. There is no `worktree=` argument: the server reads only the folder it was started on. A `diff` `target` that starts with `-` is refused, since it would be an option such as `--output=<file>` or `--ext-diff`.
+- Every git command the server runs gets `-c core.hooksPath=/dev/null -c core.fsmonitor=false --no-optional-locks`, with `GIT_LFS_SKIP_SMUDGE=1` and `GIT_OPTIONAL_LOCKS=0` in its environment; `diff` and `log` also get `--no-ext-diff --no-textconv`. Repository hooks, an fsmonitor, and an external diff driver or text conversion that a committed `.gitattributes` selects therefore never run, LFS files stay pointers, and `status` does not rewrite the index. Clean/smudge filters defined in the developer's own git configuration still apply. (`git diff` may still refresh a stale index entry, as git honours optional locks only in `status`; with hooks off this runs nothing.)
+
+**`jhsware-code-dart-runner` / `jhsware-code-flutter-runner --operations=<list>`**
+
+- Registers only the listed operations, and always `get_output`, `list_sessions` and `cancel` beside them, because `analyze` and `test` answer with a `session_id` whose output is read with `get_output`. Any other operation is refused. `--operations a,b` works too, and a repeated flag adds to the list.
+- An unknown name exits with code 1 and prints it and the valid operations on stderr.
+- Architect passes `--operations=pub-get,analyze,test`, because a freshly checked-out worktree has no resolved dependencies. `pub-overrides` is not in that list: in Architect's worktree, path dependencies outside the repository do not resolve, by design (architect_server `docs/design/integrations.md` §2.6).
+
+`code-index` needs no flag. `--help` of each tool documents its flag.
+
 
 ### Database Path Inference
 The code-index database path is automatically inferred from `--planner-data-root`:
@@ -293,6 +318,8 @@ into `bin/jhsware-code-installer.pkg` installing to `/usr/local/bin`.
 The file system and git MCP servers only allow access to paths specified in each project's `jhsware_code.yaml` (or legacy `jhsware-code.yaml`) configuration file. This prevents unauthorized access to sensitive files.
 
 All tool invocations require a valid `project_dir` parameter that must match a registered project directory, providing isolation between projects in multi-project sessions.
+For agents that must not change code, start the tools with `--read-only` (filesystem, git) and `--operations=<list>` (runners); see [Read-only and restricted modes](#read-only-and-restricted-modes---read-only---operations).
+
 
 ## Development
 

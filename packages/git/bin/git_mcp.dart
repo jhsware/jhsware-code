@@ -37,11 +37,19 @@ void main(List<String> arguments) async {
     }
   }
 
+  // Read-only mode hardens every git command this process runs (hooks and
+  // fsmonitor off, no optional locks, no LFS smudge, no external diff or
+  // text conversion). Set before anything runs git.
+  setReadOnlyGit(serverArgs.readOnly);
+
   // Detect available signing methods
   final signingInfo = await detectSigningCapabilities();
 
   logInfo('git', 'Git MCP Server starting...');
   logInfo('git', 'Project dirs: ${serverArgs.projectDirs.join(", ")}');
+  if (serverArgs.readOnly) {
+    logInfo('git', 'Read-only: only reading operations, hardened git');
+  }
   logInfo(
     'git',
     'Signing: ${signingInfo.defaultMethod} (SSH: ${signingInfo.sshAvailable ? "available" : "not available"}, GPG: ${signingInfo.gpgAvailable ? "available" : "not available"})',
@@ -57,11 +65,23 @@ void main(List<String> arguments) async {
     ),
   );
 
-  // Register the git tool
+  // Register the git tool with the operations this server serves: all of
+  // them, or only the reading ones with --read-only.
+  final operations = registeredOperations(
+    all: gitValidOperations,
+    readOnlySubset: gitReadOnlyOperations,
+    readOnly: serverArgs.readOnly,
+  );
   server.registerTool(
     'git',
-    description: gitToolDescription,
-    inputSchema: gitToolInputSchema,
+    description: gitToolDescriptionFor(
+      operations,
+      readOnly: serverArgs.readOnly,
+    ),
+    inputSchema: gitToolInputSchemaFor(
+      operations,
+      readOnly: serverArgs.readOnly,
+    ),
     callback: (args, extra) => _handleGit(args, serverArgs, signingInfo),
   );
 
@@ -72,12 +92,33 @@ void main(List<String> arguments) async {
 
 void _printUsage() {
   stderr.writeln(
-    'Usage: git_mcp --project-dir=PATH1 [--project-dir=PATH2 ...]',
+    'Usage: git_mcp --project-dir=PATH1 [--project-dir=PATH2 ...] '
+    '[--read-only]',
   );
   stderr.writeln('');
   stderr.writeln('Options:');
   stderr.writeln(
     '  --project-dir=PATH  Path to a project directory (required, can be repeated)',
+  );
+  stderr.writeln(
+    '  --read-only         Register only status, branch-list, stash-list, '
+    'tag-list, remote-list,',
+  );
+  stderr.writeln(
+    '                      worktree-list, log, diff and signing-status (no '
+    'worktree= argument).',
+  );
+  stderr.writeln(
+    '                      Every git command runs with -c '
+    'core.hooksPath=/dev/null',
+  );
+  stderr.writeln(
+    '                      -c core.fsmonitor=false --no-optional-locks and '
+    'GIT_LFS_SKIP_SMUDGE=1;',
+  );
+  stderr.writeln(
+    '                      diff and log also with --no-ext-diff '
+    '--no-textconv.',
   );
   stderr.writeln('  --help, -h          Show this help message');
   stderr.writeln('');
@@ -110,16 +151,46 @@ Future<CallToolResult> _handleGit(
   }
 
   final operation = args['operation'] as String?;
+
+  // A read-only server refuses the writing operations before dispatch.
+  if (serverArgs.readOnly) {
+    if (operationNotRegisteredError(
+          operation,
+          gitReadOnlyOperations,
+          startedWith: '--read-only',
+        )
+        case final error?) {
+      return error;
+    }
+  }
+
   if (requireStringOneOf(operation, 'operation', gitValidOperations)
       case final error?) {
     return error;
   }
 
   // Reject unknown or misspelled arguments before dispatch — a silently
-  // ignored argument would change the operation's behavior.
-  if (checkUnknownArgs(args, operation!, gitAllowedArgsByOperation[operation]!)
+  // ignored argument would change the operation's behavior. Read-only
+  // mode does not accept `worktree`.
+  if (checkUnknownArgs(
+        args,
+        operation!,
+        gitAllowedArgsFor(operation, readOnly: serverArgs.readOnly),
+      )
       case final error?) {
     return error;
+  }
+
+  // Read-only mode: a diff target is a ref or range, never an option (an
+  // option such as --output=<file> or --ext-diff would write or run).
+  final diffTarget = args['target'];
+  if (serverArgs.readOnly &&
+      diffTarget is String &&
+      diffTarget.trim().startsWith('-')) {
+    return validationError(
+      'target',
+      'target must be a branch, commit or range, not an option',
+    );
   }
 
   // Auto-detect git repository root by walking up from projectDir

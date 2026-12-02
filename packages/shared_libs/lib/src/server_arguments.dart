@@ -36,6 +36,15 @@ class ServerArguments {
   /// Any unrecognized arguments (not --project-dir, --planner-data-root, etc.).
   final List<String> unknownArguments;
 
+  /// When true (`--read-only`), a tool registers and runs only its reading
+  /// operations. Used by the filesystem and git tools. Default false.
+  final bool readOnly;
+
+  /// Operations a tool may register (`--operations=a,b,c`), or null when the
+  /// flag was not given. Used by dart-runner and flutter-runner. Names are
+  /// trimmed and empty entries dropped; a repeated flag adds to the list.
+  final List<String>? operations;
+
   /// Root directory for the standalone code-index store (--data-root).
   /// Defaults to `~/.code-index` when not provided. Exposed via [dataRoot].
   final String? _dataRoot;
@@ -47,6 +56,8 @@ class ServerArguments {
     this.helpRequested = false,
     this.allowToolchainFallback = false,
     this.unknownArguments = const [],
+    this.readOnly = false,
+    this.operations,
     String? dataRoot,
   }) : _dataRoot = dataRoot;
 
@@ -104,6 +115,8 @@ class ServerArguments {
     bool helpRequested = false;
     bool allowToolchainFallback = false;
     String? dataRoot;
+    bool readOnly = false;
+    List<String>? operations;
     final unknownArguments = <String>[];
 
     for (int i = 0; i < arguments.length; i++) {
@@ -113,6 +126,21 @@ class ServerArguments {
         helpRequested = true;
       } else if (arg == '--allow-toolchain-fallback') {
         allowToolchainFallback = true;
+      } else if (arg == '--read-only') {
+        readOnly = true;
+      } else if (arg.startsWith('--operations=')) {
+        operations = [
+          ...?operations,
+          ..._splitOperations(arg.substring('--operations='.length)),
+        ];
+      } else if (arg == '--operations' && i + 1 < arguments.length) {
+        final value = arguments[++i];
+        if (!value.startsWith('--')) {
+          operations = [...?operations, ..._splitOperations(value)];
+        } else {
+          i--;
+          unknownArguments.add(arg);
+        }
       } else if (arg.startsWith('--project-dir=')) {
         final value = arg.substring('--project-dir='.length);
         if (value.isNotEmpty) {
@@ -177,9 +205,19 @@ class ServerArguments {
       helpRequested: helpRequested,
       allowToolchainFallback: allowToolchainFallback,
       unknownArguments: unknownArguments,
+      readOnly: readOnly,
+      operations: operations,
       dataRoot: dataRoot,
     );
   }
+
+  /// Split a comma-separated `--operations` value: names trimmed, empty
+  /// entries dropped.
+  static List<String> _splitOperations(String value) => value
+      .split(',')
+      .map((name) => name.trim())
+      .where((name) => name.isNotEmpty)
+      .toList();
 
   /// Normalize a path to absolute (handles ~, relative paths).
   static String _normalizeToAbsolutePath(String inputPath) {
@@ -199,6 +237,8 @@ class ServerArguments {
         'promptsFilePath: $promptsFilePath, '
         'helpRequested: $helpRequested, '
         'allowToolchainFallback: $allowToolchainFallback, '
+        'readOnly: $readOnly, '
+        'operations: $operations, '
         'dataRoot: $dataRoot, '
         'unknownArguments: $unknownArguments)';
   }
