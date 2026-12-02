@@ -23,6 +23,7 @@ dev_dependencies:
 
 workspace:
   - packages/apple_mail_mcp
+  - packages/architect
   - packages/code_index
   - packages/dart_runner
   - packages/fetch
