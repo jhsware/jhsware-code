@@ -257,13 +257,18 @@ Future<CallToolResult> _handleFlutterRunner(
 
       case 'test':
         final target = args['target'] as String?;
+        final reporter = args['reporter'] as String? ?? defaultTestReporter;
+        if (requireOneOf(reporter, 'reporter', testReporters)
+            case final error?) {
+          return error;
+        }
         return startFlutterCommandWithProgress(
           extra,
           workingDir,
           sessionManager,
           useFvm,
           'test',
-          ['test', '--reporter', 'silent', ?target, ...?_getExtraArgs(args)],
+          ['test', '--reporter', reporter, ?target, ...?_getExtraArgs(args)],
         );
 
       case 'run':

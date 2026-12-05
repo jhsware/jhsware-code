@@ -1,3 +1,4 @@
+import 'package:jhsware_code_shared_libs/shared_libs.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 // Definition of the `dart-runner` MCP tool: operation list, description and
@@ -22,7 +23,8 @@ const dartValidOperations = [
 const _dartOperationLines = {
   'analyze':
       "Run 'dart analyze' to check for errors (supports target file/directory)",
-  'test': "Run 'dart test' to execute tests",
+  'test':
+      "Run 'dart test' to execute tests (reporter: $defaultTestReporter unless 'reporter' says otherwise; failures-only shows why tests failed)",
   'run': "Run 'dart run' to execute a Dart program",
   'format':
       "Run 'dart format' on the given target file or directory (target is REQUIRED)",
@@ -104,6 +106,7 @@ ToolInputSchema dartToolInputSchemaFor(List<String> operations) =>
               'REQUIRED for format: the file or directory to format (no default, never the whole project implicitly). '
               'For pub-run this is the package name (REQUIRED), e.g. "build_runner".',
         ),
+        'reporter': testReporterSchema(),
         'args': JsonSchema.array(
           items: JsonSchema.string(),
           description: 'Additional arguments to pass to the Dart command',

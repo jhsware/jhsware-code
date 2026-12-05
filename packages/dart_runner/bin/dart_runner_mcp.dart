@@ -240,13 +240,18 @@ Future<CallToolResult> _handleDartRunner(
 
       case 'test':
         final target = args['target'] as String?;
+        final reporter = args['reporter'] as String? ?? defaultTestReporter;
+        if (requireOneOf(reporter, 'reporter', testReporters)
+            case final error?) {
+          return error;
+        }
         return startDartCommandWithProgress(
           extra,
           projectRoot,
           workingDir,
           sessionManager,
           'test',
-          ['test', ?target, ...?_getExtraArgs(args)],
+          ['test', '--reporter', reporter, ?target, ...?_getExtraArgs(args)],
           allowFallback: allowFallback,
         );
 
