@@ -1,5 +1,16 @@
 ## Unreleased
 
+### dart-runner, flutter-runner: reporter option for test
+
+- New `reporter` argument for the `test` operation of both runners: `silent` (default), `failures-only`, `expanded` or `json`. Any other value is refused before anything runs. The commands are `dart test --reporter <reporter> [target] [args...]` and `[fvm] flutter test --reporter <reporter> [target] [args...]`.
+- `failures-only` prints each failing test with its error and stack trace, then one summary line; passing tests print nothing. Use it to see why tests failed without running them again. `silent` prints no test results, only the exit code and what the tests print; a test file that does not compile prints nothing.
+- dart-runner's default output changes: `test` used to run with package:test's default (`expanded` when piped, a line per test) and now runs with `silent`. Pass `reporter: failures-only` to see failures, or `reporter: expanded` for the old output. flutter-runner's default is unchanged (it already ran with `silent`).
+- `compact` and `github` are left out: they are for a terminal and for GitHub Actions. Flutter 3.19.5 and older accept neither `silent` nor `failures-only` (only `compact`, `expanded`, `github`, `json`); on those, pass `reporter: expanded` or `json`.
+- flutter-runner lists `reporter` in its input schema only when `test` is registered (`--operations`).
+- Shared rule in `shared_libs/lib/src/test_reporters.dart`: `testReporters`, `defaultTestReporter`, `testReporterSchema()`. New tests: `dart_runner/test/test_reporter_test.dart` (real `dart test` runs; the probe project resolves package:test with `pub get --offline`) and `flutter_runner/test/test_reporter_test.dart` (a fake `flutter` on PATH prints its arguments, so no Flutter SDK is needed).
+
+Rebuild + reinstall the dart-runner and flutter-runner binaries (`./build.sh build`). No skill or agent changes, so no new plugin is needed.
+
 ### architect: new external MCP for architect_server
 
 New package `packages/architect` (`jhsware_code_architect`), binary `jhsware-code-architect`, server key `jhsware_code_architect`, one tool `architect` (tool id `mcp__jhsware_code_architect__architect`). A coding agent reads what an architect_server has published about its project and sends the architect a message; it can change nothing in Architect. Design: architect_server `docs/architecture/external-architect-mcp.md`.

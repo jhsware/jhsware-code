@@ -137,7 +137,7 @@ Package `jhsware_code_code_index`, tool `code-index`. Layered code indexing for 
 ### 5. Dart Runner MCP (`packages/dart_runner/bin/dart_runner_mcp.dart`)
 Package `jhsware_code_dart_runner`, tool `dart-runner`. Run Dart programs with polling for long-running processes:
 - `analyze` - Run `dart analyze`
-- `test` - Run `dart test`
+- `test` - Run `dart test` (`reporter`, see below)
 - `run` - Run `dart run`
 - `format` - Run `dart format`
 - `pub-get` - Run `dart pub get`
@@ -148,12 +148,14 @@ Package `jhsware_code_dart_runner`, tool `dart-runner`. Run Dart programs with p
 ### 6. Flutter Runner MCP (`packages/flutter_runner/bin/flutter_runner_mcp.dart`)
 Package `jhsware_code_flutter_runner`, tool `flutter-runner`. Run Flutter programs via FVM with polling:
 - `analyze` - Run `fvm flutter analyze`
-- `test` - Run `fvm flutter test`
+- `test` - Run `fvm flutter test` (`reporter`, see below)
 - `run` - Run `fvm flutter run`
 - `build` - Run `fvm flutter build`
 - `get_output` - Poll for process output
 - `list_sessions` - List active sessions
 - `cancel` - Cancel a running session
+
+Both runners take `reporter` for `test`: `silent` (the default: no test results, only the exit code), `failures-only` (each failing test with its error and stack trace, nothing for passing tests; use it to see why tests failed without running them again), `expanded` (a line for every test) or `json` (machine-readable events). Any other value is refused. Flutter 3.19.5 and older accept only `expanded` and `json` of these.
 
 Both runners can run inside a git worktree from a session on the main checkout (see [Working in a git worktree](#working-in-a-git-worktree)):
 
