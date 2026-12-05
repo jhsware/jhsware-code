@@ -1,3 +1,4 @@
+import 'package:jhsware_code_shared_libs/shared_libs.dart';
 import 'package:mcp_dart/mcp_dart.dart';
 
 // Definition of the `flutter-runner` MCP tool: operation list, description
@@ -26,7 +27,8 @@ const flutterValidOperations = [
 const _flutterOperationLines = {
   'analyze':
       "Run 'fvm flutter analyze' to check for errors (supports target file/directory)",
-  'test': "Run 'fvm flutter test' to execute tests",
+  'test':
+      "Run 'fvm flutter test' to execute tests (reporter: $defaultTestReporter unless 'reporter' says otherwise; failures-only shows why tests failed)",
   'run': "Run 'fvm flutter run' to run the app",
   'build': "Run 'fvm flutter build' to build the app",
   'pub-get': "Run 'fvm flutter pub get' to fetch dependencies",
@@ -89,10 +91,12 @@ test, run, build and pub-run are refused until the worktree has its own package 
 const _propertyOperations = {
   'device': {'run'},
   'flavor': {'run', 'build'},
+  'reporter': {'test'},
 };
 
 /// Input schema of the `flutter-runner` tool for the registered
-/// [operations] (`device` and `flavor` only when an operation takes them).
+/// [operations] (`device`, `flavor` and `reporter` only when an operation
+/// takes them).
 ToolInputSchema flutterToolInputSchemaFor(List<String> operations) {
   final properties = <String, JsonSchema>{
     'project_dir': JsonSchema.string(
@@ -120,6 +124,7 @@ ToolInputSchema flutterToolInputSchemaFor(List<String> operations) {
     'flavor': JsonSchema.string(
       description: 'Build flavor (for run/build operations)',
     ),
+    'reporter': testReporterSchema(),
     'args': JsonSchema.array(
       items: JsonSchema.string(),
       description: 'Additional arguments to pass to the Flutter command',
