@@ -6,11 +6,12 @@ import 'package:path/path.dart' as p;
 
 import 'worktree_support.dart';
 
-// Targeting of working-tree operations (status, add, unstage, commit, diff,
-// log) at a worktree with the `worktree` argument. The rules match the
-// filesystem MCP's `.worktrees/<slug>/<path>` handling: only a session on
-// the main checkout may target a worktree, and the worktree gets exactly
-// the allowed paths of the registered project.
+// Targeting of operations at a worktree, with the `worktree` argument (see
+// `gitWorktreeTargetOperations`) or with a `project_dir` inside
+// `.worktrees/<slug>`. The rules match the filesystem MCP's
+// `.worktrees/<slug>/<path>` handling: only a session on the main checkout
+// may target a worktree, and the worktree gets exactly the allowed paths of
+// the registered project.
 
 /// Where a worktree-targeted operation runs.
 ///

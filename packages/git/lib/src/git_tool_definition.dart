@@ -12,7 +12,8 @@ const _gitOperationLines = {
   'branch-create': 'Create a new branch and switch to it',
   'branch-list': 'List all branches',
   'branch-switch': 'Switch to a branch',
-  'merge': 'Merge a branch into current branch',
+  'merge':
+      "Merge a branch into the current branch (with worktree=<branch>: into that worktree's branch)",
   'add':
       'Stage files for commit (supports untracked files, use all=true for all changes)',
   'unstage':
@@ -63,7 +64,7 @@ Repository hooks, fsmonitor, external diff drivers and text conversion are never
 Operations:
 $lines
 
-Worktrees: pass worktree=<branch> to status, add, unstage, commit, diff or log to run them inside the worktree for that branch (only when project_dir is the main checkout).''';
+Worktrees: pass worktree=<branch> to status, add, unstage, commit, diff, log, merge, stash, stash-apply, stash-pop or tag-create to run them inside the worktree for that branch. A project_dir inside .worktrees/<slug> runs every operation in that worktree; branch-create and branch-switch are refused there (use worktree-create).''';
 }
 
 /// Description of the `git` tool shown to MCP clients (all operations).
@@ -131,7 +132,7 @@ ToolInputSchema gitToolInputSchemaFor(
     ),
     'worktree': JsonSchema.string(
       description:
-          'Branch of a worktree created with worktree-create. Runs the operation inside that worktree (for status, add, unstage, commit, diff, log). Only when project_dir is the main checkout. Responses start with [worktree <branch>: .worktrees/<slug>].',
+          'Branch of a worktree created with worktree-create. Runs the operation inside that worktree (for status, add, unstage, commit, diff, log, merge, stash, stash-apply, stash-pop, tag-create). Not needed when project_dir is already inside .worktrees/<slug>. Responses start with [worktree <branch>: .worktrees/<slug>].',
     ),
     'into': JsonSchema.string(
       description:
@@ -199,11 +200,20 @@ const gitReadOnlyOperations = [
 const _commonGitArgs = {'project_dir', 'operation'};
 
 /// Operations that accept the `worktree` argument (run inside a worktree).
+///
+/// `branch-create` and `branch-switch` are left out on purpose: they would
+/// change the branch checked out in the worktree, and `.worktrees/<slug>`
+/// must keep the branch it was created for.
 const gitWorktreeTargetOperations = {
   'status',
+  'merge',
   'add',
   'unstage',
   'commit',
+  'stash',
+  'stash-apply',
+  'stash-pop',
+  'tag-create',
   'diff',
   'log',
 };
@@ -214,15 +224,21 @@ final gitAllowedArgsByOperation = <String, Set<String>>{
   'branch-create': {..._commonGitArgs, 'branch', 'from'},
   'branch-list': _commonGitArgs,
   'branch-switch': {..._commonGitArgs, 'branch'},
-  'merge': {..._commonGitArgs, 'branch'},
+  'merge': {..._commonGitArgs, 'branch', 'worktree'},
   'add': {..._commonGitArgs, 'files', 'all', 'worktree'},
   'unstage': {..._commonGitArgs, 'files', 'all', 'worktree'},
   'commit': {..._commonGitArgs, 'message', 'sign', 'worktree'},
-  'stash': {..._commonGitArgs, 'message', 'include_untracked'},
+  'stash': {..._commonGitArgs, 'message', 'include_untracked', 'worktree'},
   'stash-list': _commonGitArgs,
-  'stash-apply': {..._commonGitArgs, 'stash_index'},
-  'stash-pop': {..._commonGitArgs, 'stash_index'},
-  'tag-create': {..._commonGitArgs, 'tag', 'message', 'annotated'},
+  'stash-apply': {..._commonGitArgs, 'stash_index', 'worktree'},
+  'stash-pop': {..._commonGitArgs, 'stash_index', 'worktree'},
+  'tag-create': {
+    ..._commonGitArgs,
+    'tag',
+    'message',
+    'annotated',
+    'worktree',
+  },
   'tag-list': _commonGitArgs,
   'remote-list': _commonGitArgs,
   'worktree-list': _commonGitArgs,
