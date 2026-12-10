@@ -40,6 +40,13 @@ When `project_dir` is the main checkout of a git repository, a path of the form 
 - Reading bare `.worktrees` returns a pointer to the git `worktree-list` operation. `list-content` and `search-text` skip hidden folders, so address a worktree explicitly as `.worktrees/<slug>/<path>`.
 - In a session registered on a worktree project path, `.worktrees/...` paths are refused; use plain project-relative paths there.
 
+A `project_dir` inside a worktree (`<repo>/.worktrees/<slug>`, or a folder below it), passed to a server registered on the main checkout, works in that worktree and never in the main checkout:
+
+- `path` is relative to that `project_dir`, and `list-content` and `search-text` show paths relative to it. `project_dir=<repo>/.worktrees/feat-foo` with `path=lib/x.dart` is the same file as `project_dir=<repo>` with `path=.worktrees/feat-foo/lib/x.dart`.
+- The allowed paths are those of the registered project, mapped into the worktree. The worktree's own `jhsware_code.yaml` is not read.
+- `.worktrees/...` paths are refused, as in a session registered on a worktree.
+- Refused, with nothing read or changed: a `.worktrees/<slug>` that is not an existing git worktree directly under the repository's `.worktrees/`, a folder that does not exist in the worktree, a hidden folder, and any worktree path on a `--read-only` server.
+
 ### 2. Git MCP (`packages/git/bin/git_mcp.dart`)
 Package `jhsware_code_git`, tool `git`. Git version control operations with SSH/GPG signing support:
 - `status` - Show working tree status
@@ -222,7 +229,7 @@ Both flags are off by default; without them every tool behaves as before. They m
 **`jhsware-code-filesystem --read-only`**
 
 - Registers only `list-content`, `read-file`, `read-files` and `search-text`. The description and schema name nothing else, and any other operation is refused.
-- Dot-paths are readable (`.github/workflows/ci.yml`, `.gitlab-ci.yml`, a committed `.env`), except `.git` and `.worktrees` at any depth. There is no `.worktrees/<slug>/...` addressing.
+- Dot-paths are readable (`.github/workflows/ci.yml`, `.gitlab-ci.yml`, a committed `.env`), except `.git` and `.worktrees` at any depth. There is no `.worktrees/<slug>/...` addressing, and a `project_dir` inside `.worktrees/<slug>` is refused when the server was started on the main checkout: the server reads only the folder it was started on.
 - Every path is resolved on disk, symbolic links included. A path whose real location is outside the project folder or the allowed paths of `jhsware_code.yaml`, one that resolves into `.git` or `.worktrees`, and a broken link are refused ("links outside the project are not followed"). `list-content` lists links without descending into them (`<path> -- type: link (not followed: ...)` for one that leads out); `search-text` drops matches reached through a link out, and passes its `pattern` to grep with `-e`, so a pattern is never read as an option.
 
 **`jhsware-code-git --read-only`**
