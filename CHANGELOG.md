@@ -1,5 +1,18 @@
 ## Unreleased
 
+### filesystem: a worktree path as project_dir works in that worktree
+
+Bug fix. A `project_dir` of `<repo>/.worktrees/<slug>[/<folder>]`, passed to a filesystem server registered on the main checkout, was mapped to the main checkout (`resolveProjectDirAlias`) and every operation worked there: `read-file`, `read-files`, `list-content` and `search-text` returned the main checkout's content, and `edit-file`, `create-file`, `create-directory` and `extract` changed the main checkout's files. Nothing in the result said so. A `--read-only` server did the same for its four reading operations.
+
+- Such a `project_dir` now stands for that folder of the worktree, as if the server were registered on it: `path` is relative to it, `list-content` and `search-text` show paths relative to it, and `.worktrees/...` paths are refused. `project_dir=<repo>/.worktrees/<slug>` with `path=X` is the same file as `project_dir=<repo>` with `path=.worktrees/<slug>/X`.
+- Routed, not refused with the equivalent call (as the runners do): the worktree is found with the rules that `.worktrees/<slug>/<path>` already has (`resolveToolPath`), and the git tool treats such a `project_dir` the same way, so one `project_dir` now works for both tools.
+- The allowed paths are those of the registered project, mapped into the worktree, so the worktree has exactly the restrictions of the main checkout. The worktree's own `jhsware_code.yaml` is not read.
+- Refused, with nothing read or changed in the main checkout: a `.worktrees/<slug>` that is not an existing git worktree directly under the repository's `.worktrees/` (a missing folder, a plain folder, a `.worktrees` folder below the repository root), a folder that does not exist in the worktree, a hidden folder, and any worktree path on a `--read-only` server (it reads only the folder it was started on).
+- Unchanged: the main checkout as `project_dir` (plain paths and `.worktrees/<slug>/<path>`), and a server registered on the worktree itself, for both spellings of `project_dir`.
+- Code: `worktreeProjectDir` in `filesystem/lib/src/worktree_project_dir.dart`, called from `_handleFileSystem`. The detection is shared: `aliasedWorktree` and `readOnlyWorktreeProjectDirError` in `shared_libs/lib/src/project_dir_resolver.dart` and `remapAllowedPathIntoWorktree` in `shared_libs/lib/src/worktree_paths.dart` replace the copies in the git tool (`impliedWorktreeBranch`, `resolveWorktreeTarget`) and in `worktreeProjectDirMismatch` (the runners); their behaviour and messages are unchanged. New tests: `filesystem/test/worktree_project_dir_test.dart` (19 tests through the real stdio server; 16 failed before the fix).
+
+Rebuild + reinstall the filesystem binary (`./build.sh build`). The git and runner binaries need no rebuild: the shared code they now call behaves as before. No skill or agent changes, so no new plugin is needed.
+
 ### git: a worktree path as project_dir runs in that worktree
 
 Bug fix. A `project_dir` of `<repo>/.worktrees/<slug>[/<project>]`, passed to a git server registered on the main checkout, was mapped to the main checkout (`resolveProjectDirAlias`) and every operation ran there: `merge` merged into the main checkout's branch, `add` and `commit` staged and committed on it, `branch-create` and `branch-switch` switched it, the stash operations took its uncommitted work, `tag-create` tagged its HEAD, `status`, `diff` and `log` reported on it, and `worktree-remove` removed the worktree the caller was in. Nothing in the result said so.
@@ -11,7 +24,7 @@ Bug fix. A `project_dir` of `<repo>/.worktrees/<slug>[/<project>]`, passed to a 
 - A server registered on the worktree itself (`--project-dir=<repo>/.worktrees/<slug>`) is unchanged.
 - Code: `impliedWorktreeBranch` and `impliedWorktreeRefusal` in `git/lib/src/worktree_target.dart`, called from `_handleGit`. New tests: `git/test/git_worktree_project_dir_test.dart` (17 tests through the real stdio server; 16 failed before the fix).
 
-Not changed here: the filesystem tool still maps a worktree path passed as `project_dir` to the main checkout, so plain relative paths read and edit the main checkout's files (address the worktree as `.worktrees/<slug>/<path>` with the main checkout as `project_dir`).
+Not changed in this entry: the filesystem tool, which had the same bug (fixed in the entry above).
 
 Rebuild + reinstall the git binary (`./build.sh build`). No skill or agent changes, so no new plugin is needed.
 

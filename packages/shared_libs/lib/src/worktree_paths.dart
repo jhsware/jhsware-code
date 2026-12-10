@@ -186,6 +186,24 @@ ResolvedToolPath resolveToolPath({
   );
 }
 
+/// [allowed] (an allowed path in the main checkout at [repoRoot]) mapped
+/// into the worktree at [worktreeRoot], or null when it is outside
+/// [repoRoot]: such a path cannot address files in the worktree.
+///
+/// A tool that works inside a worktree with the registered project's
+/// allowed paths checks worktree paths against the remapped list, so the
+/// worktree has exactly the restrictions of the main checkout.
+String? remapAllowedPathIntoWorktree({
+  required String repoRoot,
+  required String worktreeRoot,
+  required String allowed,
+}) {
+  final normalized = p.normalize(p.absolute(allowed));
+  if (p.equals(normalized, repoRoot)) return worktreeRoot;
+  if (!p.isWithin(repoRoot, normalized)) return null;
+  return p.join(worktreeRoot, p.relative(normalized, from: repoRoot));
+}
+
 const String _managedByGitTool =
     'Worktrees are created and removed with the git tool '
     '(worktree-create / worktree-remove)';

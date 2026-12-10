@@ -122,3 +122,77 @@ String? resolveProjectDirAlias(String requested, List<String> projectDirs) {
 
   return null;
 }
+
+/// The worktree that a worktree-side `project_dir` stands for.
+///
+/// - [slug]: the worktree's folder name under `.worktrees`.
+/// - [root]: the worktree root, `<repoRoot>/.worktrees/<slug>`.
+/// - [relPath]: the worktree root relative to the main checkout,
+///   `.worktrees/<slug>`.
+/// - [subPath]: where the requested dir sits inside the registered project
+///   (`.` for the project itself, `packages/foo` for a folder below it).
+typedef AliasedWorktree = ({
+  String slug,
+  String root,
+  String relPath,
+  String subPath,
+});
+
+/// The worktree that [requested] stands for when [resolveProjectDirAlias]
+/// mapped it, a worktree-side path (`<root>/.worktrees/<slug>[/<sub>]`), to
+/// the repository-side registered [resolvedProjectDir].
+///
+/// A tool that goes on with only [resolvedProjectDir] works on the main
+/// checkout's files, although the caller named the worktree. It must either
+/// work in the worktree or refuse; see `worktreeProjectDirMismatch` (the
+/// runners), `impliedWorktreeBranch` (git) and `worktreeProjectDir`
+/// (filesystem).
+///
+/// Returns null when nothing was aliased: [requested] is repository-side,
+/// or [resolvedProjectDir] is itself worktree-side (the server is
+/// registered on the worktree and already works there).
+///
+/// Nothing is checked on disk: the caller decides whether `.worktrees/<slug>`
+/// is a usable worktree.
+AliasedWorktree? aliasedWorktree({
+  required String requested,
+  required String resolvedProjectDir,
+}) {
+  final normalized = p.normalize(p.absolute(requested));
+  final canonical = stripWorktreeInfix(normalized);
+  if (canonical == null) return null;
+  if (stripWorktreeInfix(resolvedProjectDir) != null) return null;
+
+  // The slug is the segment that stripWorktreeInfix removes together with
+  // `.worktrees`.
+  final segments = p.split(normalized);
+  final index = segments.indexOf(worktreesDirName);
+  final slug = segments[index + 1];
+
+  // Rule 3 of resolveProjectDirAlias guarantees that [canonical] equals or
+  // is inside [resolvedProjectDir]; fall back to the project root otherwise.
+  var subPath = p.relative(
+    canonical,
+    from: p.normalize(p.absolute(resolvedProjectDir)),
+  );
+  if (p.split(subPath).first == '..') subPath = '.';
+
+  return (
+    slug: slug,
+    root: p.joinAll(segments.sublist(0, index + 2)),
+    relPath: p.join(worktreesDirName, slug),
+    subPath: subPath,
+  );
+}
+
+/// Why a server started with `--read-only` on [resolvedProjectDir] does not
+/// serve [requestedDir], a path inside the worktree [aliased]: it reads
+/// only the folder it was started on.
+String readOnlyWorktreeProjectDirError({
+  required String requestedDir,
+  required String resolvedProjectDir,
+  required AliasedWorktree aliased,
+}) =>
+    'project_dir "$requestedDir" is inside the git worktree '
+    '${aliased.relPath}, but this read-only server reads only '
+    '"$resolvedProjectDir". Pass that directory as project_dir.';

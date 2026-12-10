@@ -115,16 +115,35 @@ Future<CallToolResult> _handleFileSystem(
   if (requireString(requestedDir, 'project_dir') case final error?) {
     return error;
   }
-  final projectDir = resolveProjectDirAlias(
+  final registeredDir = resolveProjectDirAlias(
     requestedDir!,
     serverArgs.projectDirs,
   );
-  if (projectDir == null) {
+  if (registeredDir == null) {
     return validationError(
       'project_dir',
       'project_dir must be one of: ${serverArgs.projectDirs.join(", ")}',
     );
   }
+
+  // A worktree path that was aliased to the main checkout stands for that
+  // worktree: the call works there, with the registered project's allowed
+  // paths, or is refused. Going on with the registered dir would read and
+  // edit the main checkout's files.
+  final target = worktreeProjectDir(
+    requestedDir: requestedDir,
+    projectDir: registeredDir,
+    allowedPaths: ProjectConfigService.getAllowedPaths(
+      registeredDir,
+      'filesystem',
+    ),
+    readOnly: serverArgs.readOnly,
+  );
+  if (target.error case final error?) {
+    return validationError('project_dir', error);
+  }
+  final projectDir = target.projectDir;
+  final allowedPaths = target.allowedPaths;
 
   final operation = args['operation'] as String?;
   final path = args['path'] as String? ?? '.';
@@ -183,12 +202,7 @@ Future<CallToolResult> _handleFileSystem(
     }
   }
 
-  // Resolve allowed paths from ProjectConfigService
   final workingDir = Directory(projectDir);
-  final allowedPaths = ProjectConfigService.getAllowedPaths(
-    projectDir,
-    'filesystem',
-  );
 
   // Create operation handlers for this project. A read-only server never
   // constructs the write handler; the writing operations were refused above.

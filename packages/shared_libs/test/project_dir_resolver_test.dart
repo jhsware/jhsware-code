@@ -183,4 +183,55 @@ void main() {
       expect(stripWorktreeInfix('/a/repo/.worktrees/slug/'), equals('/a/repo'));
     });
   });
+
+  group('aliasedWorktree', () {
+    AliasedWorktree? aliased(String requested, String resolved) =>
+        aliasedWorktree(requested: requested, resolvedProjectDir: resolved);
+
+    test('a worktree root aliased to the repository root', () {
+      expect(aliased('/r/.worktrees/feat-x', '/r'), (
+        slug: 'feat-x',
+        root: '/r/.worktrees/feat-x',
+        relPath: '.worktrees/feat-x',
+        subPath: '.',
+      ));
+    });
+
+    test('a folder inside the project is the sub path', () {
+      final result = aliased('/r/.worktrees/feat-x/packages/foo/', '/r')!;
+      expect(result.root, '/r/.worktrees/feat-x');
+      expect(result.subPath, 'packages/foo');
+    });
+
+    test('a sub-folder project maps to the project itself', () {
+      final result = aliased('/r/.worktrees/feat-x/pkg', '/r/pkg')!;
+      expect(result.root, '/r/.worktrees/feat-x');
+      expect(result.subPath, '.');
+    });
+
+    test('nothing is aliased for a repository-side request', () {
+      expect(aliased('/r', '/r'), isNull);
+      expect(aliased('/r/pkg', '/r'), isNull);
+    });
+
+    test('nothing is aliased when the server is registered on the '
+        'worktree', () {
+      expect(aliased('/r/.worktrees/feat-x', '/r/.worktrees/feat-x'), isNull);
+      expect(
+        aliased('/r/.worktrees/feat-x/pkg', '/r/.worktrees/feat-x'),
+        isNull,
+      );
+    });
+
+    test('the read-only refusal names the folder the server reads', () {
+      final message = readOnlyWorktreeProjectDirError(
+        requestedDir: '/r/.worktrees/feat-x/pkg',
+        resolvedProjectDir: '/r',
+        aliased: aliased('/r/.worktrees/feat-x/pkg', '/r')!,
+      );
+      expect(message, contains('project_dir "/r/.worktrees/feat-x/pkg"'));
+      expect(message, contains('git worktree .worktrees/feat-x'));
+      expect(message, contains('read-only server reads only "/r"'));
+    });
+  });
 }
