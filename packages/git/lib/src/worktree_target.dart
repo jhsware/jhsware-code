@@ -123,7 +123,11 @@ Future<({WorktreeTarget? target, String? error})> resolveWorktreeTarget({
   final wtProject = projectRel == '.' ? wtRoot : p.join(wtRoot, projectRel);
   final remapped = <String>[
     for (final allowed in allowedPaths)
-      ?_remapAllowedPath(root, wtRoot, allowed),
+      ?remapAllowedPathIntoWorktree(
+        repoRoot: root,
+        worktreeRoot: wtRoot,
+        allowed: allowed,
+      ),
   ];
 
   return (
@@ -165,22 +169,21 @@ Future<({String? branch, String? error})> impliedWorktreeBranch({
   ({String? branch, String? error}) refuse(String message) =>
       (branch: null, error: message);
 
-  final requested = p.normalize(p.absolute(requestedDir));
-  if (stripWorktreeInfix(requested) == null ||
-      stripWorktreeInfix(resolvedProjectDir) != null) {
-    return (branch: null, error: null);
-  }
-
-  final segments = p.split(requested);
-  final index = segments.indexOf(worktreesDirName);
-  final slug = segments[index + 1];
-  final relPath = p.join(worktreesDirName, slug);
+  final aliased = aliasedWorktree(
+    requested: requestedDir,
+    resolvedProjectDir: resolvedProjectDir,
+  );
+  if (aliased == null) return (branch: null, error: null);
+  final slug = aliased.slug;
+  final relPath = aliased.relPath;
 
   if (readOnly) {
     return refuse(
-      'project_dir "$requestedDir" is inside the git worktree $relPath, but '
-      'this read-only server reads only "$resolvedProjectDir". Pass that '
-      'directory as project_dir.',
+      readOnlyWorktreeProjectDirError(
+        requestedDir: requestedDir,
+        resolvedProjectDir: resolvedProjectDir,
+        aliased: aliased,
+      ),
     );
   }
 
@@ -191,10 +194,7 @@ Future<({String? branch, String? error})> impliedWorktreeBranch({
     return refuse('Could not list worktrees: ${e.message}');
   }
 
-  final entry = findWorktree(
-    entries,
-    p.joinAll(segments.sublist(0, index + 2)),
-  );
+  final entry = findWorktree(entries, aliased.root);
   if (entry == null || entry.isMain) {
     return refuse(
       'project_dir "$requestedDir" is inside $relPath, which is not a '
@@ -266,15 +266,6 @@ CallToolResult prefixResult(CallToolResult result, String line) {
   final json = result.toJson()
     ..['content'] = [for (final c in content) c.toJson()];
   return CallToolResult.fromJson(json);
-}
-
-/// [allowed] (a path in the main checkout at [root]) mapped into the
-/// worktree at [wtRoot], or null when it is outside [root].
-String? _remapAllowedPath(String root, String wtRoot, String allowed) {
-  final normalized = p.normalize(p.absolute(allowed));
-  if (p.equals(normalized, root)) return wtRoot;
-  if (!p.isWithin(root, normalized)) return null;
-  return p.join(wtRoot, p.relative(normalized, from: root));
 }
 
 ({WorktreeTarget? target, String? error}) _refuse(String message) =>

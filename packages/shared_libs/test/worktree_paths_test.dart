@@ -206,4 +206,28 @@ void main() {
       expect(read('lib', projectDir: noGit.path).error, isNull);
     });
   });
+
+  group('remapAllowedPathIntoWorktree', () {
+    String? remap(String allowed) => remapAllowedPathIntoWorktree(
+      repoRoot: '/r',
+      worktreeRoot: '/r/.worktrees/feat-x',
+      allowed: allowed,
+    );
+
+    test('the repository root maps to the worktree root', () {
+      expect(remap('/r'), '/r/.worktrees/feat-x');
+    });
+
+    test('a path in the repository maps to the same path in the '
+        'worktree', () {
+      expect(remap('/r/pkg/lib'), '/r/.worktrees/feat-x/pkg/lib');
+      expect(remap('/r/pkg/../lib/'), '/r/.worktrees/feat-x/lib');
+    });
+
+    test('a path outside the repository is dropped', () {
+      expect(remap('/other'), isNull);
+      expect(remap('/r-sibling/lib'), isNull);
+      expect(remap('/'), isNull);
+    });
+  });
 }

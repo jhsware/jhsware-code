@@ -91,24 +91,12 @@ String? worktreeProjectDirMismatch({
   required String resolvedProjectDir,
   String? workingDir,
 }) {
-  final normalized = p.normalize(p.absolute(requested));
-  final canonical = stripWorktreeInfix(normalized);
-  if (canonical == null) return null;
-  if (stripWorktreeInfix(resolvedProjectDir) != null) return null;
-
-  // The slug is the segment that stripWorktreeInfix removes together with
-  // `.worktrees`.
-  final segments = p.split(normalized);
-  final slug = segments[segments.indexOf(worktreesDirName) + 1];
-
-  // Where the request sits inside the project. Rule 3 of
-  // resolveProjectDirAlias guarantees that [canonical] equals or is inside
-  // [resolvedProjectDir]; fall back to the project root otherwise.
-  var sub = p.relative(
-    canonical,
-    from: p.normalize(p.absolute(resolvedProjectDir)),
+  final aliased = aliasedWorktree(
+    requested: requested,
+    resolvedProjectDir: resolvedProjectDir,
   );
-  if (p.split(sub).first == '..') sub = '.';
+  if (aliased == null) return null;
+  final slug = aliased.slug;
 
   // Keep a plain relative working_dir; drop anything that would be refused.
   final extra = workingDir?.trim() ?? '';
@@ -116,7 +104,7 @@ String? worktreeProjectDirMismatch({
     p.joinAll([
       worktreesDirName,
       slug,
-      sub,
+      aliased.subPath,
       if (extra.isNotEmpty && validateRelativePath(extra) == null) extra,
     ]),
   );
