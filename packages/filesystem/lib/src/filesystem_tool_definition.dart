@@ -92,7 +92,7 @@ $_unknownArgsNote''';
 Operations:
 ${lines.join('\n')}
 
-Git worktrees: address files in a worktree created by the git tool as .worktrees/<branch-slug>/<path> (same allowed paths as the main checkout; .worktrees and its direct sub-folders are managed by the git tool only).
+Git worktrees: address files in a worktree created by the git tool as .worktrees/<branch-slug>/<path> (same allowed paths as the main checkout; .worktrees and its direct sub-folders are managed by the git tool only). A project_dir inside .worktrees/<branch-slug> works in that worktree instead: paths are then relative to it, and .worktrees paths are refused.
 
 $_unknownArgsNote''';
 }
@@ -151,7 +151,8 @@ For edit-file:
           : 'Ending line number (1-indexed, inclusive, alias: end_line). Used by read-file and edit-file.',
     ),
     'destination': JsonSchema.string(
-      description: 'Destination file path for extract operation (relative path)',
+      description:
+          'Destination file path for extract operation (relative path)',
     ),
     'insert_at': JsonSchema.integer(
       description:
