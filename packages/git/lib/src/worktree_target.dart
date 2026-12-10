@@ -6,11 +6,12 @@ import 'package:path/path.dart' as p;
 
 import 'worktree_support.dart';
 
-// Targeting of working-tree operations (status, add, unstage, commit, diff,
-// log) at a worktree with the `worktree` argument. The rules match the
-// filesystem MCP's `.worktrees/<slug>/<path>` handling: only a session on
-// the main checkout may target a worktree, and the worktree gets exactly
-// the allowed paths of the registered project.
+// Targeting of operations at a worktree, with the `worktree` argument (see
+// `gitWorktreeTargetOperations`) or with a `project_dir` inside
+// `.worktrees/<slug>`. The rules match the filesystem MCP's
+// `.worktrees/<slug>/<path>` handling: only a session on the main checkout
+// may target a worktree, and the worktree gets exactly the allowed paths of
+// the registered project.
 
 /// Where a worktree-targeted operation runs.
 ///
@@ -135,6 +136,115 @@ Future<({WorktreeTarget? target, String? error})> resolveWorktreeTarget({
     ),
     error: null,
   );
+}
+
+/// The branch of the worktree that a worktree-side `project_dir` stands
+/// for, when the server is registered on the main checkout.
+///
+/// A caller may pass `<root>/.worktrees/<slug>[/<sub>]` as `project_dir`;
+/// `resolveProjectDirAlias` maps it to the registered repository-side
+/// [resolvedProjectDir]. Git must then run in that worktree: running it in
+/// [resolvedProjectDir] would merge, commit or switch branches in the main
+/// checkout.
+///
+/// Returns no branch and no error when nothing was aliased: [requestedDir]
+/// is repository-side, or [resolvedProjectDir] is itself worktree-side (the
+/// server is registered on the worktree, and git already runs there).
+///
+/// Returns an error, never a fallback to the main checkout, when the
+/// worktree cannot be used: [readOnly] (a read-only server reads only the
+/// folder it was started on), `.worktrees/<slug>` is not a registered
+/// worktree, it has a detached HEAD, or its branch does not belong to that
+/// folder.
+Future<({String? branch, String? error})> impliedWorktreeBranch({
+  required String requestedDir,
+  required String resolvedProjectDir,
+  required String gitRoot,
+  bool readOnly = false,
+}) async {
+  ({String? branch, String? error}) refuse(String message) =>
+      (branch: null, error: message);
+
+  final requested = p.normalize(p.absolute(requestedDir));
+  if (stripWorktreeInfix(requested) == null ||
+      stripWorktreeInfix(resolvedProjectDir) != null) {
+    return (branch: null, error: null);
+  }
+
+  final segments = p.split(requested);
+  final index = segments.indexOf(worktreesDirName);
+  final slug = segments[index + 1];
+  final relPath = p.join(worktreesDirName, slug);
+
+  if (readOnly) {
+    return refuse(
+      'project_dir "$requestedDir" is inside the git worktree $relPath, but '
+      'this read-only server reads only "$resolvedProjectDir". Pass that '
+      'directory as project_dir.',
+    );
+  }
+
+  final List<WorktreeEntry> entries;
+  try {
+    entries = await listWorktrees(Directory(gitRoot));
+  } on StateError catch (e) {
+    return refuse('Could not list worktrees: ${e.message}');
+  }
+
+  final entry = findWorktree(
+    entries,
+    p.joinAll(segments.sublist(0, index + 2)),
+  );
+  if (entry == null || entry.isMain) {
+    return refuse(
+      'project_dir "$requestedDir" is inside $relPath, which is not a '
+      'registered git worktree. Use worktree-list to see the worktrees. '
+      'Nothing was run.',
+    );
+  }
+  final branch = entry.branch;
+  if (branch == null) {
+    return refuse(
+      'The worktree at $relPath has a detached HEAD, so the git tool cannot '
+      'run in it. Use worktree-list to see the worktrees. Nothing was run.',
+    );
+  }
+  if (slugifyBranch(branch) != slug) {
+    return refuse(
+      'The worktree at $relPath has branch "$branch" checked out, which does '
+      'not belong to that folder, so the git tool cannot run in it. Use '
+      'worktree-list to see the worktrees. Nothing was run.',
+    );
+  }
+  return (branch: branch, error: null);
+}
+
+/// Why [operation] cannot run for a worktree-side `project_dir` that stands
+/// for the worktree of [branch] (see [impliedWorktreeBranch]), or null when
+/// it can.
+///
+/// - A [worktreeArg] that names another worktree contradicts `project_dir`.
+/// - `branch-create` and `branch-switch` would change the branch checked
+///   out in the worktree, which breaks the link between `.worktrees/<slug>`
+///   and its branch that worktree targeting, merge and remove rely on.
+String? impliedWorktreeRefusal({
+  required String operation,
+  required String branch,
+  required Object? worktreeArg,
+}) {
+  final relPath = p.join(worktreesDirName, slugifyBranch(branch));
+  if (worktreeArg != null && worktreeArg != branch) {
+    return 'project_dir is inside the worktree for branch "$branch" '
+        '($relPath), but worktree is "$worktreeArg". Omit worktree, or pass '
+        'the main checkout as project_dir.';
+  }
+  if (operation == 'branch-create' || operation == 'branch-switch') {
+    return '$operation would change the branch checked out in the worktree '
+        'at $relPath (branch "$branch"). Use worktree-create to start a new '
+        'branch in its own worktree, or pass the main checkout as '
+        'project_dir to switch branches there. Nothing was changed.';
+  }
+  return null;
 }
 
 /// First line of every response to a worktree-targeted call.

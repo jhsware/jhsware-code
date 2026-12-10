@@ -46,7 +46,7 @@ Package `jhsware_code_git`, tool `git`. Git version control operations with SSH/
 - `branch-create` - Create a new branch
 - `branch-list` - List all branches
 - `branch-switch` - Switch to a branch
-- `merge` - Merge a branch into current branch
+- `merge` - Merge a branch into the current branch; the result names it (`Merged <branch> into <current>`)
 - `add` - Stage files for commit (`files`, or `all=true` for all changes)
 - `unstage` - Unstage files and keep the working tree changes (`files`, or `all=true` / `files: ["."]` for all staged files in the allowed paths)
 - `commit` - Commit staged changes (supports SSH and GPG signing)
@@ -71,7 +71,13 @@ Package `jhsware_code_git`, tool `git`. Git version control operations with SSH/
 
 A worktree lets an agent work on a branch without switching the main checkout. Worktrees live at `<repo>/.worktrees/<branch-slug>`. The slug replaces characters outside `A-Z a-z 0-9 . _ -` with `-` (`feat/foo` → `.worktrees/feat-foo`). `.worktrees/` is added to the repository's shared `info/exclude`, so it never shows up as untracked.
 
-Pass `worktree=<branch>` to `status`, `add`, `unstage`, `commit`, `diff` or `log` to run them inside that branch's worktree. This only works when `project_dir` is the main checkout. The worktree gets exactly the allowed paths of the registered project, and responses start with `[worktree <branch>: .worktrees/<slug>]`.
+Pass `worktree=<branch>` to `status`, `add`, `unstage`, `commit`, `diff`, `log`, `merge`, `stash`, `stash-apply`, `stash-pop` or `tag-create` to run them inside that branch's worktree. `merge branch=<other> worktree=<branch>` merges `<other>` into the worktree's branch. The worktree gets exactly the allowed paths of the registered project, and responses start with `[worktree <branch>: .worktrees/<slug>]`.
+
+A `project_dir` inside a worktree (`<repo>/.worktrees/<slug>[/<project>]`), passed to a session registered on the main checkout, means the same thing: every operation runs in that worktree, never in the main checkout, and the response starts with the same line. In that case:
+
+- `branch-create` and `branch-switch` are refused: they would change the branch the worktree was created for. Use `worktree-create` to start a new branch.
+- A `worktree=` that names another worktree is refused.
+- A path whose `.worktrees/<slug>` is not a registered worktree, has a detached HEAD, or has another branch checked out than the one the folder is named for, is refused. Nothing falls back to the main checkout.
 
 Workflow:
 
@@ -89,7 +95,7 @@ Guard rails:
 - No force options. `worktree-remove` runs `git worktree remove` without `--force` and deletes the branch only with `git branch -d`, never `-D`. An unmerged branch is kept and the result says so.
 - The main checkout is never switched to another branch. `into` must be the branch checked out there. `worktree-merge` refuses when the main checkout has a detached HEAD, a merge or rebase in progress, or uncommitted changes to tracked files.
 - `worktree-merge` refuses when the worktree has uncommitted changes (untracked files included) or a merge or rebase in progress (for example an unresolved sync; the error lists the conflicted files and next steps). It does nothing when the branch has no new non-merge commits.
-- `worktree-remove` refuses the main worktree, a worktree outside `.worktrees/`, a locked worktree, a worktree with uncommitted changes (untracked files included; ignored files do not count), a worktree with a merge or rebase in progress, and the worktree that the session's own `project_dir` lies in. A registered worktree whose folder is gone is pruned.
+- `worktree-remove` refuses the main worktree, a worktree outside `.worktrees/`, a locked worktree, a worktree with uncommitted changes (untracked files included; ignored files do not count), a worktree with a merge or rebase in progress, and the worktree that the call's `project_dir` lies in (a session registered there, or a worktree path passed as `project_dir`). A registered worktree whose folder is gone is pruned.
 - Config parity at create: the project's `jhsware_code.yaml` / `jhsware-code.yaml` is copied into the worktree's project folder and compared byte by byte. If they differ, or the copy fails, a newly created worktree is rolled back (fail closed). `.fvm` is linked from the original project. The copied config and the `.fvm` link are hidden through anchored entries in the shared `info/exclude`. Side effect: an untracked config file at the same path in the main checkout is hidden from `git status` too.
 - `worktree-create` never deletes an existing path. A path that exists but is not the worktree for that branch is reported, not replaced.
 
@@ -221,7 +227,7 @@ Both flags are off by default; without them every tool behaves as before. They m
 
 **`jhsware-code-git --read-only`**
 
-- Registers only `status`, `branch-list`, `stash-list`, `tag-list`, `remote-list`, `worktree-list`, `log`, `diff` and `signing-status`. There is no `worktree=` argument: the server reads only the folder it was started on. A `diff` `target` that starts with `-` is refused, since it would be an option such as `--output=<file>` or `--ext-diff`.
+- Registers only `status`, `branch-list`, `stash-list`, `tag-list`, `remote-list`, `worktree-list`, `log`, `diff` and `signing-status`. There is no `worktree=` argument: the server reads only the folder it was started on. For the same reason a `project_dir` inside `.worktrees/<slug>` is refused when the server was started on the main checkout. A `diff` `target` that starts with `-` is refused, since it would be an option such as `--output=<file>` or `--ext-diff`.
 - Every git command the server runs gets `-c core.hooksPath=/dev/null -c core.fsmonitor=false --no-optional-locks`, with `GIT_LFS_SKIP_SMUDGE=1` and `GIT_OPTIONAL_LOCKS=0` in its environment; `diff` and `log` also get `--no-ext-diff --no-textconv`. Repository hooks, an fsmonitor, and an external diff driver or text conversion that a committed `.gitattributes` selects therefore never run, LFS files stay pointers, and `status` does not rewrite the index. Clean/smudge filters defined in the developer's own git configuration still apply. (`git diff` may still refresh a stale index entry, as git honours optional locks only in `status`; with hooks off this runs nothing.)
 
 **`jhsware-code-dart-runner` / `jhsware-code-flutter-runner --operations=<list>`**

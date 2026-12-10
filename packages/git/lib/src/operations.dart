@@ -128,6 +128,9 @@ class GitOperations {
       }
     }
 
+    // Named in the result, so the caller sees which checkout was merged into.
+    final current = await _currentBranchLabel();
+
     // Always use --no-ff to ensure a merge commit is created
     final args = ['merge', '--no-ff', branch!];
 
@@ -166,20 +169,33 @@ class GitOperations {
         }
 
         return textResult(
-          'Merged $branch into current branch (with unrelated histories)\n\n${retryResult.stdout}',
+          'Merged $branch into $current (with unrelated histories)\n\n${retryResult.stdout}',
         );
       }
 
       return textResult('Error merging: $stderr');
     }
 
-    return textResult('Merged $branch into current branch\n\n${result.stdout}');
+    return textResult('Merged $branch into $current\n\n${result.stdout}');
   }
 
   /// Check if the current branch has any commits.
   Future<bool> _branchHasCommits() async {
     final result = await runGit(workingDir, ['rev-parse', 'HEAD']);
     return result.exitCode == 0;
+  }
+
+  /// The branch that HEAD is on in [workingDir], for result texts;
+  /// "current branch" when HEAD is detached.
+  Future<String> _currentBranchLabel() async {
+    final result = await runGit(workingDir, [
+      'symbolic-ref',
+      '--quiet',
+      '--short',
+      'HEAD',
+    ]);
+    final name = (result.stdout as String).trim();
+    return result.exitCode == 0 && name.isNotEmpty ? name : 'current branch';
   }
 
   /// Create a tag.

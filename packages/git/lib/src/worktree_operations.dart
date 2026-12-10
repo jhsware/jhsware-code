@@ -289,7 +289,8 @@ class WorktreeOperations {
       ?fvmNote,
       '',
       'Edit files with the filesystem tool as $slugPath/<path>',
-      'Use worktree=$branch with git status/add/unstage/commit/diff/log',
+      'Use worktree=$branch with git status/add/unstage/commit/diff/log/'
+          'merge/stash/tag-create',
     ].join('\n');
   }
 

@@ -296,7 +296,10 @@ void main() {
       final worktree = properties['worktree'] as Map<String, dynamic>;
       expect(
         worktree['description'],
-        contains('status, add, unstage, commit, diff, log'),
+        contains(
+          'status, add, unstage, commit, diff, log, merge, stash, '
+          'stash-apply, stash-pop, tag-create',
+        ),
       );
     });
 
@@ -315,8 +318,8 @@ void main() {
       }
     });
 
-    test('merge and branch-create reject worktree', () {
-      for (final operation in ['merge', 'branch-create']) {
+    test('branch-create and branch-switch reject worktree', () {
+      for (final operation in ['branch-create', 'branch-switch']) {
         final error = checkUnknownArgs(
           {...argsFor(operation), 'branch': 'b'},
           operation,

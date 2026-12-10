@@ -211,10 +211,38 @@ Future<CallToolResult> _handleGit(
   var workingDir = Directory(gitRoot ?? projectDir);
   var projectDirectory = Directory(projectDir);
 
-  // worktree=<branch>: run the operation inside that worktree, with the
-  // registered project's allowed paths remapped into it.
+  // A worktree-side project_dir that was aliased to the main checkout
+  // stands for that worktree: every operation runs there, as if
+  // worktree=<its branch> had been passed. Running in the main checkout
+  // would merge, commit or switch branches in the wrong place.
+  String? impliedBranch;
+  if (gitRoot != null) {
+    final implied = await impliedWorktreeBranch(
+      requestedDir: requestedDir,
+      resolvedProjectDir: projectDir,
+      gitRoot: gitRoot,
+      readOnly: serverArgs.readOnly,
+    );
+    if (implied.error case final error?) {
+      return validationError('project_dir', error);
+    }
+    impliedBranch = implied.branch;
+  }
+  if (impliedBranch != null) {
+    if (impliedWorktreeRefusal(
+          operation: operation,
+          branch: impliedBranch,
+          worktreeArg: args['worktree'],
+        )
+        case final message?) {
+      return validationError('project_dir', message);
+    }
+  }
+
+  // worktree=<branch> (given or implied): run the operation inside that
+  // worktree, with the registered project's allowed paths remapped into it.
   WorktreeTarget? target;
-  final worktree = args['worktree'];
+  final worktree = args['worktree'] ?? impliedBranch;
   if (worktree != null) {
     if (worktree is! String || worktree.trim().isEmpty) {
       return validationError(
@@ -350,8 +378,8 @@ Future<CallToolResult> _dispatch(
         args['from'] as String?,
       );
     case 'worktree-merge':
-      // worktree-merge does not accept `worktree`, so workingDir is the
-      // session's git root.
+      // workingDir is the git root of the checkout the call runs in (the
+      // main checkout or a worktree); worktreeMerge finds the main one.
       return worktreeMerge(
         gitRoot: workingDir,
         branch: args['branch'] as String?,
@@ -359,9 +387,10 @@ Future<CallToolResult> _dispatch(
         abort: args['abort'] as bool? ?? false,
       );
     case 'worktree-remove':
-      // worktree-remove does not accept `worktree`, so the worktree ops
-      // carry the session's resolved project_dir (the "session runs in this
-      // worktree" guard depends on it).
+      // The worktree ops carry the project dir the call runs in: the
+      // registered one, or its counterpart inside the worktree when
+      // project_dir was worktree-side (the "session runs in this worktree"
+      // guard depends on it).
       return ops.worktree.worktreeRemove(
         args['branch'] as String?,
         deleteBranch: args['delete_branch'] as bool? ?? false,
