@@ -230,9 +230,17 @@ void main() {
         expect(text, contains('worktree-create'));
       }
       expect(await mainState(), before);
-      expect(await git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd: wt), 'feat-x');
       expect(
-        await gitSucceeds(['show-ref', '--verify', '--quiet', 'refs/heads/new']),
+        await git(['rev-parse', '--abbrev-ref', 'HEAD'], cwd: wt),
+        'feat-x',
+      );
+      expect(
+        await gitSucceeds([
+          'show-ref',
+          '--verify',
+          '--quiet',
+          'refs/heads/new',
+        ]),
         isFalse,
       );
     });
@@ -314,7 +322,10 @@ void main() {
         'worktree': 'feat-x',
       });
       expect(tagged, startsWith(prefix));
-      expect(await git(['rev-parse', 't2']), await git(['rev-parse', 'feat-x']));
+      expect(
+        await git(['rev-parse', 't2']),
+        await git(['rev-parse', 'feat-x']),
+      );
     });
 
     test('merge without worktree still merges into main', () async {
@@ -344,14 +355,9 @@ void main() {
       final before = await mainState();
       await writeFile(wt, 'pkg/x.txt', 'x\n');
 
-      final added = await call(
-        p.join(wt, 'pkg'),
-        'add',
-        {
-          'files': ['x.txt'],
-        },
-        onPkg,
-      );
+      final added = await call(p.join(wt, 'pkg'), 'add', {
+        'files': ['x.txt'],
+      }, onPkg);
 
       expect(added, startsWith(prefix));
       expect(
@@ -366,12 +372,9 @@ void main() {
       addTearDown(process.kill);
 
       final status = await call(wt, 'status', null, onWorktree);
-      final switched = await call(
-        wt,
-        'branch-switch',
-        {'branch': 'other'},
-        onWorktree,
-      );
+      final switched = await call(wt, 'branch-switch', {
+        'branch': 'other',
+      }, onWorktree);
 
       expect(status, startsWith('## feat-x'));
       expect(switched, 'Switched to branch: other');

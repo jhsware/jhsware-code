@@ -44,10 +44,7 @@ const _gitOperationLines = {
 ///
 /// With [readOnly] the description says the tool is read-only and leaves
 /// out worktree targeting, which read-only mode does not offer.
-String gitToolDescriptionFor(
-  List<String> operations, {
-  bool readOnly = false,
-}) {
+String gitToolDescriptionFor(List<String> operations, {bool readOnly = false}) {
   final lines = [
     for (final op in operations) '- $op: ${_gitOperationLines[op]}',
   ].join('\n');
@@ -148,8 +145,7 @@ ToolInputSchema gitToolInputSchemaFor(
     ),
   };
   final used = {
-    for (final op in operations)
-      ...gitAllowedArgsFor(op, readOnly: readOnly),
+    for (final op in operations) ...gitAllowedArgsFor(op, readOnly: readOnly),
   };
   properties.removeWhere((key, _) => !used.contains(key));
   return ToolInputSchema(properties: properties, required: ['project_dir']);
@@ -232,13 +228,7 @@ final gitAllowedArgsByOperation = <String, Set<String>>{
   'stash-list': _commonGitArgs,
   'stash-apply': {..._commonGitArgs, 'stash_index', 'worktree'},
   'stash-pop': {..._commonGitArgs, 'stash_index', 'worktree'},
-  'tag-create': {
-    ..._commonGitArgs,
-    'tag',
-    'message',
-    'annotated',
-    'worktree',
-  },
+  'tag-create': {..._commonGitArgs, 'tag', 'message', 'annotated', 'worktree'},
   'tag-list': _commonGitArgs,
   'remote-list': _commonGitArgs,
   'worktree-list': _commonGitArgs,

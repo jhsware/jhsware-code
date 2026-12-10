@@ -191,7 +191,10 @@ Future<({String? branch, String? error})> impliedWorktreeBranch({
     return refuse('Could not list worktrees: ${e.message}');
   }
 
-  final entry = findWorktree(entries, p.joinAll(segments.sublist(0, index + 2)));
+  final entry = findWorktree(
+    entries,
+    p.joinAll(segments.sublist(0, index + 2)),
+  );
   if (entry == null || entry.isMain) {
     return refuse(
       'project_dir "$requestedDir" is inside $relPath, which is not a '
