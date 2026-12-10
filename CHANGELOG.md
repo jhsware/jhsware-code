@@ -1,5 +1,20 @@
 ## Unreleased
 
+### git: a worktree path as project_dir runs in that worktree
+
+Bug fix. A `project_dir` of `<repo>/.worktrees/<slug>[/<project>]`, passed to a git server registered on the main checkout, was mapped to the main checkout (`resolveProjectDirAlias`) and every operation ran there: `merge` merged into the main checkout's branch, `add` and `commit` staged and committed on it, `branch-create` and `branch-switch` switched it, the stash operations took its uncommitted work, `tag-create` tagged its HEAD, `status`, `diff` and `log` reported on it, and `worktree-remove` removed the worktree the caller was in. Nothing in the result said so.
+
+- Such a `project_dir` now stands for its worktree: every operation runs there, as with `worktree=<branch>`, and the result starts with `[worktree <branch>: .worktrees/<slug>]`. The registered project's allowed paths are remapped into the worktree. `worktree-remove` refuses the worktree in `project_dir`, and `worktree-create` without `from` starts at that worktree's HEAD.
+- Refused, with nothing run in the main checkout: `branch-create` and `branch-switch` (they would change the branch the worktree was created for; the message points to `worktree-create`), a `worktree=` that names another worktree, a `.worktrees/<slug>` that is not a registered worktree, one with a detached HEAD, one whose branch does not belong to the folder, and any worktree path on a `--read-only` server.
+- `worktree=<branch>` is now also accepted by `merge`, `stash`, `stash-apply`, `stash-pop` and `tag-create`. `merge branch=<other> worktree=<branch>` merges `<other>` into the worktree's branch.
+- `merge` names the branch it merged into: `Merged <branch> into <current>` instead of `… into current branch` (which hid the bug). On a detached HEAD it still says `current branch`.
+- A server registered on the worktree itself (`--project-dir=<repo>/.worktrees/<slug>`) is unchanged.
+- Code: `impliedWorktreeBranch` and `impliedWorktreeRefusal` in `git/lib/src/worktree_target.dart`, called from `_handleGit`. New tests: `git/test/git_worktree_project_dir_test.dart` (17 tests through the real stdio server; 16 failed before the fix).
+
+Not changed here: the filesystem tool still maps a worktree path passed as `project_dir` to the main checkout, so plain relative paths read and edit the main checkout's files (address the worktree as `.worktrees/<slug>/<path>` with the main checkout as `project_dir`).
+
+Rebuild + reinstall the git binary (`./build.sh build`). No skill or agent changes, so no new plugin is needed.
+
 ### dart-runner, flutter-runner: reporter option for test
 
 - New `reporter` argument for the `test` operation of both runners: `silent` (default), `failures-only`, `expanded` or `json`. Any other value is refused before anything runs. The commands are `dart test --reporter <reporter> [target] [args...]` and `[fvm] flutter test --reporter <reporter> [target] [args...]`.
