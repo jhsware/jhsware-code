@@ -37,6 +37,7 @@ At the end of the work:
   - `title`: one line
   - `summary`: one line of at most 160 characters, saying what it is for
   - `body`: the text, in Markdown (at most 64 KiB), with an example where it helps
+  - `langs`, `fws`: for a pattern only, the languages and frameworks it is for (`["Dart"]`, `["Flutter"]`); leave them out when it holds for any
   It is a draft: a person reviews and publishes it, and `get-document` does not serve it until then. Draft only what is worth keeping for other work, not notes on this task.
 
 Never send progress reports, and never put a credential in a message or a draft.

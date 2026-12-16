@@ -31,7 +31,8 @@ Operations:
 - send-message: tell the architect something does not fit. Requires: category
   (question|conflict|gap|correction|proposal), subject, body. Optional: refs
 - draft-document: propose a new guideline or pattern as a draft for a person to
-  review. Requires: kind (guideline|pattern), title, body. Optional: summary
+  review. Requires: kind (guideline|pattern), title, body. Optional: summary,
+  and for a pattern its langs and fws
 - message-status: what became of a message. Requires: message
 - list-projects: the project directories this tool serves
 
@@ -82,7 +83,15 @@ final architectAllowedArgsByOperation = <String, Set<String>>{
   'list-targets': {..._common, ..._paging},
   'get-target': {..._common, 'target'},
   'send-message': {..._common, 'category', 'subject', 'body', 'refs'},
-  'draft-document': {..._common, 'kind', 'title', 'summary', 'body'},
+  'draft-document': {
+    ..._common,
+    'kind',
+    'title',
+    'summary',
+    'body',
+    'langs',
+    'fws',
+  },
   'message-status': {..._common, 'message'},
   'list-projects': _common,
 };
@@ -157,6 +166,18 @@ final architectToolInputSchema = ToolInputSchema(
           'send-message: Markdown, at most 8 KiB. What you saw, where '
           '(files, lines), and what you suggest. draft-document: the '
           "document's text, Markdown, at most 64 KiB. Never a credential.",
+    ),
+    'langs': JsonSchema.array(
+      items: JsonSchema.string(),
+      description:
+          'draft-document: the languages a pattern is for, e.g. ["Dart"]. '
+          'Leave out when it holds for any; not for a guideline.',
+    ),
+    'fws': JsonSchema.array(
+      items: JsonSchema.string(),
+      description:
+          'draft-document: the frameworks a pattern is for, e.g. '
+          '["Flutter"]. Leave out when it holds for any; not for a guideline.',
     ),
     'refs': JsonSchema.array(
       items: JsonSchema.string(),

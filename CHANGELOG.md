@@ -1,4 +1,15 @@
 ## Unreleased
+
+### architect: `draft-document` takes a pattern's languages and frameworks
+
+Fix. A pattern drafted with `draft-document` (v0.56) had no `langs` or `fws`, so a person had to add them by hand, unlike with `architect_server import`.
+
+- New optional arguments `langs` and `fws`: lists of strings, or one string separated by commas. They are sent only when given. For a pattern only: the server refuses them on a guideline, and its message is passed on. `packages/architect` 1.1.0 → 1.2.0.
+- **Needs an architect_server that takes them** (2026-12-16). One with the draft route but without the tags answers `Error: Unknown field(s): langs…` and stores nothing; a draft without tags works with both.
+- Skill: `architect-brief` step 6 names the two arguments.
+
+Rebuild + reinstall the architect binary (`./build.sh build`) and **build a new plugin** (`./build-plugins.sh`): a skill changed.
+
 ### architect: draft a guideline or pattern (`draft-document`)
 
 Feature. A coding agent can now hand over what it learned: `architect draft-document` with `kind` (`guideline`|`pattern`), `title`, `body` and an optional `summary` creates a **draft** in Architect that a person reviews and publishes, edits or deletes in the app. The agent cannot publish it, edit any existing document, or read the draft back (`get-document` answers "not published" until a person publishes it).

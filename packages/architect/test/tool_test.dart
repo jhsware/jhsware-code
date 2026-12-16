@@ -316,6 +316,51 @@ void main() {
       });
     });
 
+    test('draft-document: langs and fws as a list or a comma-separated '
+        'string; empty ones are left out, a wrong one is not dropped', () async {
+      fake.answer(
+        'POST',
+        '/ext/v1/documents',
+        FakeAnswer.json({'id': 'd-1', 'letter': 'A'}, status: 201),
+      );
+      for (final (langs, fws, sent) in [
+        (
+          ['Dart', 'TypeScript'],
+          ['Flutter'],
+          {
+            'langs': ['Dart', 'TypeScript'],
+            'fws': ['Flutter'],
+          },
+        ),
+        (
+          'Ruby, Dart',
+          'Ruby on Rails',
+          {
+            'langs': ['Ruby', 'Dart'],
+            'fws': ['Ruby on Rails'],
+          },
+        ),
+        (<String>[], ' , ', <String, Object?>{}),
+        (3, null, {'langs': 3}),
+      ]) {
+        fake.requests.clear();
+        await callOp('draft-document', {
+          'kind': 'pattern',
+          'title': 't',
+          'body': 'b',
+          'langs': langs,
+          'fws': fws,
+        });
+        expect(only().json, {
+          'dir': project,
+          'kind': 'pattern',
+          'title': 't',
+          'body': 'b',
+          ...sent,
+        });
+      }
+    });
+
     test('draft-document: a guideline from a worktree path, without a '
         'summary: the main checkout is sent and no summary', () async {
       fake.answer(
