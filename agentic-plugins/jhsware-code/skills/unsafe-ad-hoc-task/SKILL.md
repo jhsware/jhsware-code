@@ -52,7 +52,7 @@ When working on a task:
 - [ ] Step 1: Set task status to started
 - [ ] Step 2: Make sure we are on master and create a branch
 - [ ] Step 3: Process each step individually
-- [ ] Step 4: If a rule could not be followed, or something was missing, send the architect a message (`architect send-message`), if the architect tool is available.
+- [ ] Step 4: If a rule could not be followed, or something was missing, send the architect a message (`architect send-message`), if the architect tool is available. If you found a reusable solution or a rule worth keeping that the library lacks, draft it as a pattern or guideline (`architect draft-document`); a person reviews and publishes it.
 - [ ] Step 5: When all steps are done, set task to done
 - [ ] Step 6: If coding task - offer to merge the branch
 - [ ] Step 7: If coding task - when code is merged to master, set task to merged

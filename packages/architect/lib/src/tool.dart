@@ -33,6 +33,7 @@ const _requiredArgs = {
   'get-document': ['document'],
   'get-target': ['target'],
   'send-message': ['category', 'subject', 'body'],
+  'draft-document': ['kind', 'title', 'body'],
   'message-status': ['message'],
 };
 
@@ -87,6 +88,13 @@ Future<CallToolResult> dispatchArchitect(
       case final error?) {
     return error;
   }
+  // `kind` is also list-documents' optional filter, which the server checks.
+  if (op == 'draft-document') {
+    final kind = _string(args, 'kind');
+    if (requireOneOf(kind, 'kind', architectDocumentKinds) case final error?) {
+      return error;
+    }
+  }
 
   try {
     final text = await _call(op, args, dir, client);
@@ -138,6 +146,15 @@ Future<String> _call(
         subject: s('subject')!,
         body: s('body')!,
         refs: _refs(args['refs']),
+      ),
+    ),
+    'draft-document' => formatDrafted(
+      await client.draftDocument(
+        dir,
+        kind: s('kind')!,
+        title: s('title')!,
+        summary: s('summary'),
+        body: s('body')!,
       ),
     ),
     'message-status' => formatMessageStatus(

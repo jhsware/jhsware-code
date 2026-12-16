@@ -30,7 +30,7 @@ All other tasks should be processed:
 - [ ] Step 2: Set task status to started
 - [ ] Step 3: Make sure we are on master and create a branch
 - [ ] Step 4: Process each step individually
-- [ ] Step 5: If a rule could not be followed, or something was missing, send the architect a message (`architect send-message`), if the architect tool is available.
+- [ ] Step 5: If a rule could not be followed, or something was missing, send the architect a message (`architect send-message`), if the architect tool is available. If you found a reusable solution or a rule worth keeping that the library lacks, draft it as a pattern or guideline (`architect draft-document`); a person reviews and publishes it.
 - [ ] Step 6: When all steps are done, set task to done
 - [ ] Step 7: If task is related to one or more backlog items, set those items to closed
 - [ ] Step 8: If task is related to a slate and all items in that slate is closed, set slate to done

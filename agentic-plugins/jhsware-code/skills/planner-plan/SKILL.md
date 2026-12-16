@@ -148,7 +148,7 @@ After creating all tasks:
 - [ ] Step 6: For parent tasks: verify sub-tasks have their own steps defined
 - [ ] Step 7: For parent tasks: verify list of sub-tasks isn't listed in task details
 - [ ] Step 8: For slate-based tasks: verify all slate items are linked to at least one task via `add-item-to-task`
-- [ ] Step 9: If a rule will be hard to follow in this plan, or a rule the plan needs is missing, send the architect a message (`architect send-message`), if the architect tool is available.
+- [ ] Step 9: If a rule will be hard to follow in this plan, or a rule the plan needs is missing, send the architect a message (`architect send-message`), if the architect tool is available. If planning turned up a reusable solution or a rule worth keeping that the library lacks, draft it as a pattern or guideline (`architect draft-document`); a person reviews and publishes it.
 
 ## Error Handling
 

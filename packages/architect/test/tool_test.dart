@@ -277,6 +277,79 @@ void main() {
       expect(text, endsWith('Sent as M-012.'));
       expect((only().json as Map)['refs'], ['G-02', 'T-01']);
     });
+    test('draft-document: POST with dir, kind, title, summary and body; '
+        'the answer names the draft and says a person publishes it', () async {
+      fake.answer(
+        'POST',
+        '/ext/v1/documents',
+        FakeAnswer.json({
+          'id': 'd-1',
+          'kind': 'pattern',
+          'title': 'Retry with backoff',
+          'letter': 'A',
+        }, status: 201),
+      );
+      final text = await callOp('draft-document', {
+        'kind': 'pattern',
+        'title': 'Retry with backoff',
+        'summary': 'Retry a flaky call with exponential backoff.',
+        'body': 'Wrap the call in `retry()`.',
+      });
+      expect(
+        text,
+        'Project dir: $project\n\n'
+        'Drafted pattern "Retry with backoff" (id d-1, revision A).\n'
+        'It is a draft: a person reviews and publishes it in Architect. '
+        'get-document serves it only once it is published.',
+      );
+      final r = only();
+      expect(r.method, 'POST');
+      expect(r.path, '/ext/v1/documents');
+      expect(r.contentType, startsWith('application/json'));
+      expect(r.authorization, 'Bearer tok');
+      expect(r.json, {
+        'dir': project,
+        'kind': 'pattern',
+        'title': 'Retry with backoff',
+        'summary': 'Retry a flaky call with exponential backoff.',
+        'body': 'Wrap the call in `retry()`.',
+      });
+    });
+
+    test('draft-document: a guideline from a worktree path, without a '
+        'summary: the main checkout is sent and no summary', () async {
+      fake.answer(
+        'POST',
+        '/ext/v1/documents',
+        FakeAnswer.json({
+          'id': 'd-2',
+          'kind': 'guideline',
+          'title': 'Log no tokens',
+          'letter': 'A',
+        }, status: 201),
+      );
+      final text = await call({
+        'operation': 'draft-document',
+        'project_dir': '$project/.worktrees/feat-x',
+        'kind': 'guideline',
+        'title': 'Log no tokens',
+        'body': 'Never log a bearer token.',
+      });
+      expect(
+        text,
+        startsWith(
+          'Project dir: $project\n\n'
+          'Drafted guideline "Log no tokens" (id d-2, revision A).',
+        ),
+      );
+      expect(only().json, {
+        'dir': project,
+        'kind': 'guideline',
+        'title': 'Log no tokens',
+        'body': 'Never log a bearer token.',
+      });
+    });
+
 
     test('message-status: the inbox.md §6 layout', () async {
       fake.answer(
