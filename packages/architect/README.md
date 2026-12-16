@@ -72,7 +72,7 @@ checkout, which is the folder sent to the server as `?dir=`.
 | `list-targets` | `start_at?`, `limit?` | Active targets reaching this project and its state in each | `GET /ext/v1/projects/-/targets?dir=` |
 | `get-target` | `target` (code or id) | Title, why, what it references | `GET /ext/v1/targets/{t}` |
 | `send-message` | `category`, `subject`, `body`, `refs?` | The message's code | `POST /ext/v1/messages` |
-| `draft-document` | `kind` (`guideline`\|`pattern`), `title`, `body`, `summary?` | The draft's id and revision letter | `POST /ext/v1/documents` |
+| `draft-document` | `kind` (`guideline`\|`pattern`), `title`, `body`, `summary?`, and for a pattern `langs?`, `fws?` | The draft's id and revision letter | `POST /ext/v1/documents` |
 | `message-status` | `message` (code or id) | Status, resolution, note, what it was handed to | `GET /ext/v1/messages/{id}` |
 | `list-projects` | — | The registered project directories (answered locally) | — |
 

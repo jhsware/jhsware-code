@@ -155,6 +155,8 @@ Future<String> _call(
         title: s('title')!,
         summary: s('summary'),
         body: s('body')!,
+        langs: _tags(args['langs']),
+        fws: _tags(args['fws']),
       ),
     ),
     'message-status' => formatMessageStatus(
@@ -201,4 +203,17 @@ List<String>? _refs(Object? value) {
       if (code.trim().isNotEmpty) code.trim(),
   ];
   return codes.isEmpty ? null : codes;
+}
+
+/// `langs` or `fws`: one string of tags separated by commas becomes a
+/// list; anything else goes to the server as it is, whose error says what
+/// is wrong, so that a tag is never dropped without a word. Null for none.
+Object? _tags(Object? value) {
+  final tags = value is String
+      ? [
+          for (final tag in value.split(','))
+            if (tag.trim().isNotEmpty) tag.trim(),
+        ]
+      : value;
+  return tags is List && tags.isEmpty ? null : tags;
 }

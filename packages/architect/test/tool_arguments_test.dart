@@ -151,7 +151,8 @@ void main() {
       expect(
         await callOp('draft-document', {...ok, 'refs': 'G-01'}),
         'Error: Unknown argument(s) for draft-document: refs. Recognized '
-        'arguments: body, kind, operation, project_dir, summary, title',
+        'arguments: body, fws, kind, langs, operation, project_dir, summary, '
+        'title',
       );
       expect(fake.requests, isEmpty);
     });

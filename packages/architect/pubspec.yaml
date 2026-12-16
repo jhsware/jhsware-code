@@ -2,7 +2,7 @@ name: jhsware_code_architect
 description: >-
   Architect MCP server. Reads what an architect_server has published about a
   project and sends messages to its inbox, over HTTPS (/ext/v1).
-version: 1.1.0
+version: 1.2.0
 publish_to: none
 repository: https://github.com/jhsware/dart_dev_mcp
 

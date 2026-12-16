@@ -189,13 +189,16 @@ class ArchitectApiClient {
   /// Drafts a new guideline or pattern for a person to review (O-D9); one
   /// attempt, since a request that may have landed must not make a second
   /// draft. `{id, kind, title, letter}`. [dir] only tells the server where
-  /// the agent was working.
+  /// the agent was working. [langs] and [fws] are a pattern's languages and
+  /// frameworks, lists of strings; the server checks them.
   Future<Map<String, dynamic>> draftDocument(
     String dir, {
     required String kind,
     required String title,
     String? summary,
     required String body,
+    Object? langs,
+    Object? fws,
   }) => _json(
     'POST',
     '$_ext/documents',
@@ -205,6 +208,8 @@ class ArchitectApiClient {
       'title': title,
       'summary': ?summary,
       'body': body,
+      'langs': ?langs,
+      'fws': ?fws,
     },
     attempts: 1,
   );
