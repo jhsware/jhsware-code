@@ -32,14 +32,20 @@ At the end of the work:
   - `subject`: one line
   - `body`: what you saw and where (files and lines)
   - `refs`: the codes of the documents or targets concerned, if any
+- [ ] Step 6: If you found a reusable solution (a way of doing something that worked and would help other projects) or a rule worth keeping that the library lacks, draft it with `draft-document`:
+  - `kind`: `pattern` (a way to do something) or `guideline` (a rule to hold to)
+  - `title`: one line
+  - `summary`: one line of at most 160 characters, saying what it is for
+  - `body`: the text, in Markdown (at most 64 KiB), with an example where it helps
+  It is a draft: a person reviews and publishes it, and `get-document` does not serve it until then. Draft only what is worth keeping for other work, not notes on this task.
 
-Never send progress reports, and never put a credential in a message.
+Never send progress reports, and never put a credential in a message or a draft.
 
 ## Tool Reference
 
 All tool calls MUST include the `project_dir` parameter matching one of the registered project directories. Omitting `project_dir` will return a validation error.
 
-Use architect (jhsware_code_architect) to read the brief, documents and targets, and to send messages.
+Use architect (jhsware_code_architect) to read the brief, documents and targets, to send messages and to draft a guideline or pattern.
 Use filesystem (jhsware_code_filesystem) to read the files a rule bears on.
 
 Do not use native tools: Bash, Read, Write, Edit.
