@@ -1,4 +1,17 @@
 ## Unreleased
+### architect: draft a guideline or pattern (`draft-document`)
+
+Feature. A coding agent can now hand over what it learned: `architect draft-document` with `kind` (`guideline`|`pattern`), `title`, `body` and an optional `summary` creates a **draft** in Architect that a person reviews and publishes, edits or deletes in the app. The agent cannot publish it, edit any existing document, or read the draft back (`get-document` answers "not published" until a person publishes it).
+
+- Sends `POST /ext/v1/documents {dir, kind, title, summary?, body}` with `dir` the main checkout of `project_dir` (a worktree path resolves as for the other operations), **one attempt** only. The answer reads `Drafted pattern "<title>" (id <id>, revision A).` and says it is a draft a person publishes.
+- Checked before any request: `kind`, `title` and `body` are required, `kind` must be `guideline` or `pattern`, and any other argument is refused.
+- Error lines for this operation: 422 "the draft looks like it contains a credential. Remove it and send again.", 429 "too many drafts from this agent in the last hour. Try again later." (20 an hour per token), 413 "the draft is too large (at most 64 KiB)."; a 400 or 409 passes the server's message on. `send-message`'s lines are unchanged.
+- The tool description now says when to draft (a reusable solution or a rule worth keeping, not notes on a task) and no longer calls the tool read-only apart from send-message. `packages/architect` 1.0.0 → 1.1.0.
+- **Needs an architect_server that serves `POST /ext/v1/documents`** (architect_server, 2026-12-16, decision O-D9). An older server answers with the "this architect tool is too old" line, the wording a route it does not know always gets.
+- Skills: `planner-do-task`, `planner-do-sub-task`, `planner-do-parent-task`, `planner-ad-hoc-task`, `unsafe-ad-hoc-task` and `planner-plan` add one sentence to their architect step (draft a pattern or guideline when you found reusable knowledge); `architect-brief` gains a step 6 on how to draft.
+
+Rebuild + reinstall the architect binary (`./build.sh build`) and **build a new plugin** (`./build-plugins.sh`): skills changed.
+
 
 ### filesystem: a worktree path as project_dir works in that worktree
 

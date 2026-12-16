@@ -70,6 +70,24 @@ String formatTarget(Map<String, dynamic> target) {
 String formatSent(Map<String, dynamic> answer) =>
     'Sent as ${_text(answer['code']).isEmpty ? _text(answer['id']) : _text(answer['code'])}.';
 
+/// `POST /ext/v1/documents`: `{id, kind, title, letter}` (O-D9).
+///
+/// ```
+/// Drafted pattern "Retry with backoff" (id 3f2a…, revision A).
+/// It is a draft: a person reviews and publishes it in Architect. ...
+/// ```
+String formatDrafted(Map<String, dynamic> answer) {
+  final kind = _line(answer['kind']);
+  final letter = _line(answer['letter']);
+  return [
+    'Drafted ${kind.isEmpty ? 'document' : kind} "${_line(answer['title'])}" '
+        '(id ${_line(answer['id'])}'
+        '${letter.isEmpty ? '' : ', revision $letter'}).',
+    'It is a draft: a person reviews and publishes it in Architect. '
+        'get-document serves it only once it is published.',
+  ].join('\n');
+}
+
 /// `GET /ext/v1/messages/{id}`: `{code, status, resolution?,
 /// resolution_note?, became?: [{type, code?, label?}]}`, laid out as in
 /// inbox.md §6:

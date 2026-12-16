@@ -131,6 +131,31 @@ void main() {
       expect(fake.requests, isEmpty);
     });
 
+    test('draft-document: kind, title and body are required, kind is '
+        'guideline or pattern, and nothing else is taken', () async {
+      final ok = {'kind': 'pattern', 'title': 'Retry', 'body': 'Do it.'};
+      for (final (more, error) in [
+        ({...ok}..remove('kind'), 'Error: kind is required'),
+        ({...ok, 'kind': '  '}, 'Error: kind is required'),
+        ({...ok}..remove('title'), 'Error: title is required'),
+        ({...ok, 'title': ''}, 'Error: title is required'),
+        ({...ok}..remove('body'), 'Error: body is required'),
+        ({...ok, 'body': ' \n '}, 'Error: body is required'),
+        (
+          {...ok, 'kind': 'rule'},
+          'Error: Invalid kind. Must be one of: guideline, pattern',
+        ),
+      ]) {
+        expect(await callOp('draft-document', more), error, reason: '$more');
+      }
+      expect(
+        await callOp('draft-document', {...ok, 'refs': 'G-01'}),
+        'Error: Unknown argument(s) for draft-document: refs. Recognized '
+        'arguments: body, kind, operation, project_dir, summary, title',
+      );
+      expect(fake.requests, isEmpty);
+    });
+
     test('unconfigured: every operation but list-projects', () async {
       final bare = f.parseConfig(['--project-dir=$project']);
       for (final op in architectOperations.where((o) => o != 'list-projects')) {
@@ -152,15 +177,21 @@ void main() {
     });
   });
 
-  test('the tool lists exactly the nine operations', () {
-    expect(architectOperations, hasLength(9));
+  test('the tool lists exactly the ten operations', () {
+    expect(architectOperations, hasLength(10));
+    expect(architectOperations, contains('draft-document'));
     expect(architectAllowedArgsByOperation.keys.toSet(), {
       ...architectOperations,
     });
     expect(architectToolDescription, startsWith('Read what Architect holds'));
+    expect(architectToolDescription, isNot(contains('Read-only')));
     expect(
       architectToolDescription,
-      endsWith('Say what you saw and where. Do not send progress reports.'),
+      contains('Say what you saw and where. Do not send progress reports.'),
+    );
+    expect(
+      architectToolDescription,
+      endsWith('get-document does not serve it until a person has.'),
     );
   });
 }

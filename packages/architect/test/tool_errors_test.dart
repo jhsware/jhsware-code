@@ -294,4 +294,64 @@ void main() {
       );
     });
   });
+
+  group('draft-document', () {
+    const draft = {'kind': 'pattern', 'title': 't', 'body': 'b'};
+
+    Future<String> refused(int status, String code, String message) {
+      fake.answer(
+        'POST',
+        '/ext/v1/documents',
+        FakeAnswer.error(status, code, message),
+      );
+      return callOp('draft-document', draft);
+    }
+
+    test('422, 429 and 413 have their own lines', () async {
+      expect(
+        await refused(422, 'SECRET_DETECTED', 'Found an AWS key in body'),
+        'Error: the draft looks like it contains a credential. '
+        'Remove it and send again.',
+      );
+      expect(
+        await refused(429, 'RATE_LIMITED', 'too many drafts'),
+        'Error: too many drafts from this agent in the last hour. '
+        'Try again later.',
+      );
+      expect(
+        await refused(413, 'TOO_LARGE', 'body is 70000 bytes'),
+        'Error: the draft is too large (at most 64 KiB).',
+      );
+    });
+
+    test('400 and 409 pass the server message on', () async {
+      expect(
+        await refused(400, 'VALIDATION_ERROR', 'summary must be a single line'),
+        'Error: summary must be a single line',
+      );
+      expect(
+        await refused(409, 'CONFLICT', '$project matches two projects: a, b.'),
+        'Error: $project matches two projects: a, b.',
+      );
+    });
+
+    test('404 "No such route:": the server has no draft route yet', () async {
+      // Nothing set up: the fake answers as the router does.
+      expect(await callOp('draft-document', draft), architectTooOld);
+    });
+
+    test('is not retried after a dropped connection', () async {
+      fake.answer(
+        'POST',
+        '/ext/v1/documents',
+        FakeAnswer.json({'id': 'd', 'letter': 'A'}, status: 201),
+      );
+      fake.drops = 1;
+      expect(
+        await callOp('draft-document', draft),
+        'Error: Architect is not reachable at ${fake.url}.',
+      );
+      expect(fake.requests, hasLength(1));
+    });
+  });
 }

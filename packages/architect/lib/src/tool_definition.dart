@@ -10,12 +10,13 @@ import 'package:mcp_dart/mcp_dart.dart';
 /// `mcp__jhsware_code_architect__architect`.
 const architectToolName = 'architect';
 
-/// Description of the `architect` tool, verbatim from
-/// external-architect-mcp §4. The last paragraph says when to write
-/// (decision O-D7).
+/// Description of the `architect` tool, after external-architect-mcp §4.
+/// The last paragraph says when to write (decision O-D7) and when to
+/// draft (O-D9).
 const architectToolDescription =
-    '''Read what Architect holds about this project and what it is held to, and send a
-message to the architect. Read-only apart from send-message.
+    '''Read what Architect holds about this project and what it is held to, send a
+message to the architect, and draft a new guideline or pattern for a person to
+review. Nothing else is changed.
 
 Start with get-brief. It lists the guidelines, patterns and targets that reach
 this project, each with a one-line summary. Read one in full with get-document.
@@ -29,14 +30,19 @@ Operations:
 - get-project: where this project sits. Optional: project
 - send-message: tell the architect something does not fit. Requires: category
   (question|conflict|gap|correction|proposal), subject, body. Optional: refs
+- draft-document: propose a new guideline or pattern as a draft for a person to
+  review. Requires: kind (guideline|pattern), title, body. Optional: summary
 - message-status: what became of a message. Requires: message
 - list-projects: the project directories this tool serves
 
 Send a message when a rule cannot be followed here, when two rules contradict,
 when you meet the same problem again with no pattern for it, or when the map or
-a document is wrong. Say what you saw and where. Do not send progress reports.''';
+a document is wrong. Say what you saw and where. Do not send progress reports.
+Draft a pattern or guideline when you found a reusable solution or a rule worth
+keeping that the library lacks, not for notes on your task. You never publish
+it, and get-document does not serve it until a person has.''';
 
-/// The nine operations, in the order of the description.
+/// The ten operations, in the order of the description.
 const architectOperations = [
   'get-brief',
   'get-document',
@@ -45,6 +51,7 @@ const architectOperations = [
   'get-target',
   'get-project',
   'send-message',
+  'draft-document',
   'message-status',
   'list-projects',
 ];
@@ -57,6 +64,9 @@ const architectMessageCategories = [
   'correction',
   'proposal',
 ];
+
+/// What `draft-document` drafts (O-D9).
+const architectDocumentKinds = ['guideline', 'pattern'];
 
 const _common = {'project_dir', 'operation'};
 const _paging = {'start_at', 'limit'};
@@ -72,6 +82,7 @@ final architectAllowedArgsByOperation = <String, Set<String>>{
   'list-targets': {..._common, ..._paging},
   'get-target': {..._common, 'target'},
   'send-message': {..._common, 'category', 'subject', 'body', 'refs'},
+  'draft-document': {..._common, 'kind', 'title', 'summary', 'body'},
   'message-status': {..._common, 'message'},
   'list-projects': _common,
 };
@@ -104,8 +115,10 @@ final architectToolInputSchema = ToolInputSchema(
       description: "get-project: another project's id (default: this one).",
     ),
     'kind': JsonSchema.string(
-      description: 'list-documents: only guidelines or only patterns.',
-      enumValues: ['guideline', 'pattern'],
+      description:
+          'list-documents: only guidelines or only patterns. '
+          'draft-document: what to draft.',
+      enumValues: architectDocumentKinds,
     ),
     'tag': JsonSchema.string(description: 'list-documents: only this tag.'),
     'all': JsonSchema.boolean(
@@ -132,10 +145,18 @@ final architectToolInputSchema = ToolInputSchema(
     'subject': JsonSchema.string(
       description: 'send-message: one line, at most 160 characters.',
     ),
+    'title': JsonSchema.string(
+      description: "draft-document: one line, the document's title.",
+    ),
+    'summary': JsonSchema.string(
+      description:
+          'draft-document: optional one-line summary, at most 160 characters.',
+    ),
     'body': JsonSchema.string(
       description:
           'send-message: Markdown, at most 8 KiB. What you saw, where '
-          '(files, lines), and what you suggest. Never a credential.',
+          '(files, lines), and what you suggest. draft-document: the '
+          "document's text, Markdown, at most 64 KiB. Never a credential.",
     ),
     'refs': JsonSchema.array(
       items: JsonSchema.string(),

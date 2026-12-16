@@ -2,18 +2,21 @@
 
 The Architect MCP server (tool name: `architect`, binary
 `jhsware-code-architect`, server key `jhsware_code_architect`, tool id
-`mcp__jhsware_code_architect__architect`). It gives a coding agent two
+`mcp__jhsware_code_architect__architect`). It gives a coding agent three
 things, over HTTPS to an **architect_server** (`/ext/v1`):
 
 - **Read** what is published: the project's brief, the guidelines and
   patterns that reach it, the targets a person has activated, and the
   project's place on the map.
 - **Send a message** to the architect's inbox, and ask later what became of it.
+- **Draft a new guideline or pattern** (`draft-document`) when the agent found
+  a reusable solution or a rule worth keeping. A person reviews it and
+  publishes, edits or deletes it in the Architect app.
 
-It cannot change anything in Architect, and it does not read reviews. Its
-token is of kind `mcp`, which the server lets reach `/ext/*` only.
+That draft is the only change it can make: it never publishes, never edits an
+existing document, and does not read reviews. Its token is of kind `mcp`,
+which the server lets reach `/ext/*` only.
 
-The design, and the contract with architect_server, is architect_server's
 The design, and the contract with architect_server, is in the architect_server
 repository: `docs/architecture/external-architect-mcp.md`.
 ## Usage
@@ -69,6 +72,7 @@ checkout, which is the folder sent to the server as `?dir=`.
 | `list-targets` | `start_at?`, `limit?` | Active targets reaching this project and its state in each | `GET /ext/v1/projects/-/targets?dir=` |
 | `get-target` | `target` (code or id) | Title, why, what it references | `GET /ext/v1/targets/{t}` |
 | `send-message` | `category`, `subject`, `body`, `refs?` | The message's code | `POST /ext/v1/messages` |
+| `draft-document` | `kind` (`guideline`\|`pattern`), `title`, `body`, `summary?` | The draft's id and revision letter | `POST /ext/v1/documents` |
 | `message-status` | `message` (code or id) | Status, resolution, note, what it was handed to | `GET /ext/v1/messages/{id}` |
 | `list-projects` | — | The registered project directories (answered locally) | — |
 
@@ -77,8 +81,16 @@ brief and documents are passed through unchanged; lists are one line per
 item and end with `More: start_at=<n>` when there is more (default 30 per
 page, at most 100). Errors are one line, `Error: <message>`.
 
-Reads make two attempts on a connection error; `send-message` makes one (the
-server answers a resend within a day with the earlier message's code).
+Reads make two attempts on a connection error; the writes make one:
+`send-message` (the server answers a resend within a day with the earlier
+message's code) and `draft-document` (a second attempt could leave a second
+draft).
+
+`draft-document` sends the main checkout as `dir`, which only tells the
+architect where the agent was working. The draft has no code until a person
+publishes it, so `get-document` answers "not published" for its id until then.
+It needs an architect_server that serves `POST /ext/v1/documents`; an older
+one answers with the "too old" error.
 
 ## Tests
 

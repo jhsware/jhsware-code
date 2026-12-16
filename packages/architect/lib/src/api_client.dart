@@ -60,8 +60,10 @@ class ArchitectUnreachableException implements Exception {
 ///
 /// The project is always named by its folder: `?dir=<absolute path>` with
 /// `-` as the project segment (`GET /ext/v1/projects/-/brief?dir=…`).
-/// Reads make two attempts on a connection error; `sendMessage` makes one,
-/// since the server answers a resend within a day with the earlier code.
+/// Reads make two attempts on a connection error; the writes make one:
+/// `sendMessage`, since the server answers a resend within a day with the
+/// earlier code, and `draftDocument`, since a second draft is not
+/// recognised as a resend.
 class ArchitectApiClient {
   ArchitectApiClient({
     required this.baseUrl,
@@ -180,6 +182,29 @@ class ArchitectApiClient {
       'subject': subject,
       'body': body,
       if (refs != null && refs.isNotEmpty) 'refs': refs,
+    },
+    attempts: 1,
+  );
+
+  /// Drafts a new guideline or pattern for a person to review (O-D9); one
+  /// attempt, since a request that may have landed must not make a second
+  /// draft. `{id, kind, title, letter}`. [dir] only tells the server where
+  /// the agent was working.
+  Future<Map<String, dynamic>> draftDocument(
+    String dir, {
+    required String kind,
+    required String title,
+    String? summary,
+    required String body,
+  }) => _json(
+    'POST',
+    '$_ext/documents',
+    body: {
+      'dir': dir,
+      'kind': kind,
+      'title': title,
+      'summary': ?summary,
+      'body': body,
     },
     attempts: 1,
   );
@@ -313,15 +338,24 @@ String architectErrorLine(
   }
   if (error is! ArchitectHttpException) return 'Error: $error';
   final message = error.message.trim();
+  final drafting = operation == 'draft-document';
   switch (error.statusCode) {
     case 401:
       return 'Error: Architect did not accept the token.';
+    case 429 when drafting:
+      return 'Error: too many drafts from this agent in the last hour. '
+          'Try again later.';
     case 429:
       return 'Error: too many messages from this agent in the last hour. '
           'Try again later.';
+    case 422 when drafting:
+      return 'Error: the draft looks like it contains a credential. '
+          'Remove it and send again.';
     case 422:
       return 'Error: the message looks like it contains a credential. '
           'Remove it and send again.';
+    case 413 when drafting:
+      return 'Error: the draft is too large (at most 64 KiB).';
     case 404 when !error.envelope || message.startsWith('No such route:'):
       return architectTooOld;
     case 400

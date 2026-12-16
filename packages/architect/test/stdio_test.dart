@@ -56,7 +56,7 @@ void main() {
   });
 
   test(
-    'one tool, architect, with the §4 description and nine operations',
+    'one tool, architect, with the §4 description and ten operations',
     () async {
       final tools = await client.listTools();
       expect(tools.map((t) => t['name']), ['architect']);
